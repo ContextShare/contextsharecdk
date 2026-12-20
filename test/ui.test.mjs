@@ -1,0 +1,106 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import renderer from 'react-test-renderer';
+import cdk from '../dist/index.js';
+
+const { Table, Pager, Widget, lazyComponent } = cdk;
+const { createElement: h } = React;
+const { act, create } = renderer;
+
+test('tables keep column and row headers, captions, sort order and escaping', () => {
+  const table = renderToStaticMarkup(h(Table, {label:'Files', caption:'<private>', busy:true,
+    columns:[{key:'name',header:'Name',sort:'ascending'},{key:'size',header:'Size'}]},
+    h('tr',null,h('th',{scope:'row'},'Notes'),h('td',null,'234'))));
+  assert.match(table, /aria-label="Files" aria-busy="true"/);
+  assert.match(table, /<caption class="sr-only">&lt;private&gt;<\/caption>/);
+  assert.match(table, /<th scope="col" aria-sort="ascending">Name/);
+  assert.match(table, /<th scope="row">Notes/);
+});
+
+test('counted pagination handles boundaries and text alternatives', () => {
+  const pages = [];
+  const props = {label:'files',total:11,limit:10,change:page=>pages.push(page)};
+  const view = create(h(Pager,{...props,page:1}));
+  const [prev, next] = view.root.findAllByType('button');
+  assert.equal(prev.props.disabled,true);
+  assert.equal(next.props['aria-label'],'Next files');
+  next.props.onClick();
+  view.update(h(Pager,{...props,page:2}));
+  assert.equal(next.props.disabled,true);
+  prev.props.onClick();
+  assert.deepEqual(pages,[2,1]);
+  for (const total of [0,1,10]) {
+    view.update(h(Pager,{...props,page:1,total}));
+    assert.equal(view.toJSON(),null);
+  }
+});
+
+test('unknown totals support closing pages and pending requests', () => {
+  const props = {label:'Approval history',page:2,hasMore:false,change:()=>{},compact:false};
+  const view = create(h(Pager,props));
+  const [prev,next] = view.root.findAllByType('button');
+  assert.equal(prev.children[0],'Previous');
+  assert.equal(next.props.disabled,true);
+  assert.deepEqual(view.root.findByType('span').children,['Page ','2']);
+  view.update(h(Pager,{...props,hasMore:true,busy:true}));
+  assert.ok(view.root.findAllByType('button').every(b=>b.props.disabled));
+});
+
+function toggle(view, open, nested=false) {
+  const currentTarget = {open};
+  return act(async () => view.root.findByType('details').props.onToggle({
+    currentTarget, target:nested?{}:currentTarget
+  }));
+}
+
+test('collapsed and nested disclosures stay quiet and only code is shared on reopen', async () => {
+  let loaded=0, mounted=0;
+  function Panel({id}) {
+    React.useEffect(()=>{mounted++;return ()=>{mounted--;};},[]);
+    return h('span',null,id);
+  }
+  const Lazy = lazyComponent('details',async()=>{loaded++;return Panel;});
+  const item = id=>h(Widget,{title:'History'},h(Lazy,{id}));
+  const view = create(item('a'));
+  assert.equal(loaded,0);
+  await toggle(view,true);
+  assert.equal(loaded,1);
+  assert.equal(mounted,1);
+  await toggle(view,false,true);
+  assert.equal(mounted,1);
+  await toggle(view,false);
+  assert.equal(mounted,0);
+  view.update(item('b'));
+  await toggle(view,true);
+  assert.equal(loaded,1);
+  assert.deepEqual(view.root.findByType('span').children,['b']);
+  await act(async()=>view.unmount());
+  assert.equal(mounted,0);
+});
+
+test('failed imports can be retried without displaying the error payload', async () => {
+  let calls = 0;
+  const Deferred = lazyComponent('preview',async()=>{
+    if (++calls === 1) throw Error('private path');
+    return () => h('b',null,'ready');
+  });
+  let view;
+  await act(async()=>{ view = create(h(Deferred)); });
+  assert.doesNotMatch(JSON.stringify(view.toJSON()),/private path/);
+  await act(async()=>view.root.findByType('button').props.onClick());
+  assert.equal(calls,2);
+  assert.deepEqual(view.root.findByType('b').children,['ready']);
+});
+
+test('closing during an import never mounts hidden content', async () => {
+  let finish, mounted = false;
+  const Lazy = lazyComponent('preview',()=>new Promise(resolve=>{finish=resolve;}));
+  const view = create(h(Widget,{title:'Details'},h(Lazy)));
+  await toggle(view,true);
+  assert.equal(view.root.findByType('p').props.role,'status');
+  await toggle(view,false);
+  await act(async()=>finish(()=>{mounted=true;return null;}));
+  assert.equal(mounted,false);
+});

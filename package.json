@@ -1,0 +1,25 @@
+{
+  "name": "@contextshare/contextsharecdk",
+  "version": "0.1.0",
+  "description": "Shared components and verification tools for ContextShare",
+  "private": true,
+  "sideEffects": false,
+  "exports": {
+    "./ui": "./ui/index.ts",
+    "./styles": "./ui/styles.ts"
+  },
+  "scripts": {
+    "test": "tsc && node --test test/*.test.mjs",
+    "typecheck": "tsc --noEmit"
+  },
+  "peerDependencies": {
+    "react": "^18.3.1 || ^19.0.0"
+  },
+  "devDependencies": {
+    "@types/react": "18.3.31",
+    "react": "18.3.1",
+    "react-dom": "18.3.1",
+    "react-test-renderer": "18.3.1",
+    "typescript": "5.9.3"
+  }
+}
