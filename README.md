@@ -45,6 +45,46 @@ export function Overview({ page, change, total, rows }: {
   Hosts supply their theme. No account state, global CSS or API client is
   included.
 
+## Version history
+
+Use `VersionHistory<T, D>` for a newest-first history. Each consumer supplies
+its own authorized page reader, row summary, preview and mutation handlers.
+The component handles paging, cancellation, loading and retry, keyboard
+disclosures, the current badge and duplicate-click protection.
+
+```tsx
+import { VersionHistory, pageHistory } from './lib/ui';
+
+type Snapshot = { id: string; text: string };
+function Notes({id, versions, edit}: {
+  id: string;
+  versions: Snapshot[];
+  edit: (value: Snapshot) => void;
+}) {
+  return <VersionHistory<Snapshot> title="Notes history"
+    historyKey={id + '/' + versions[0]?.id}
+    loadPage={async before => pageHistory(versions, before)}
+    getId={row => row.id} isCurrent={row => row === versions[0]}
+    summary={row => 'Version ' + row.id}
+    preview={row => <pre>{row.text}</pre>} onEdit={edit} />;
+}
+```
+
+Use `pageHistory` for an immutable local array. Remote readers receive the
+previous response's opaque `next` cursor and an abort signal. Return
+`{ items, next: null }` for the last page. Forward the signal to fetch.
+For metadata-only rows, provide `loadRevision(item, signal)` to retrieve
+the body on expansion. Requests stop on close or after 30 seconds.
+Set `expanded` inside an existing labelled dialog.
+
+Change `historyKey` when switching documents, identities or reviewed heads.
+Use a non-secret identifier. Unmount the view on sign-out. Missing edit or
+restore handlers leave the view read-only. A current revision cannot be
+restored. For a direct write supply `confirmRestore`. Otherwise open an
+explicit review form. The server must check access and the reviewed head,
+then append a revision in one transaction. Throw `HistoryConflictError`
+only with a message safe for the viewer. Other exceptions remain private.
+
 ## Verify changes
 
 In a standalone CDK checkout with Node 22, use `npm ci` and `npm test`.
