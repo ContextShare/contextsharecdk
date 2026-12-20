@@ -5,6 +5,8 @@
     "moduleResolution": "node",
     "jsx": "react-jsx",
     "strict": true,
+    "esModuleInterop": true,
+    "lib": ["ES2022", "DOM"],
     "noEmitOnError": true,
     "outDir": "dist",
     "rootDir": "ui",

@@ -1,6 +1,6 @@
 {
   "name": "@contextshare/contextsharecdk",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Shared components and verification tools for ContextShare",
   "private": true,
   "sideEffects": false,
@@ -21,5 +21,8 @@
     "react-dom": "18.3.1",
     "react-test-renderer": "18.3.1",
     "typescript": "5.9.3"
+  },
+  "dependencies": {
+    "markdown-it": "15.1.1"
   }
 }

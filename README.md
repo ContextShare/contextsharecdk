@@ -4,6 +4,19 @@ The shared source for the ContextShare app and its five optional components.
 Each consumer pins one commit as the `lib/` Git submodule. The UI is React
 and Tailwind source. The package checks are independent of React.
 
+## Markdown for assistant messages and Rules
+
+Import `Markdown` and `lintMarkdown` from `@cdk/markdown`. The host must
+install the same `markdown-it` version pinned here. Pass the unchanged source
+in `text`. Optional `label` and `className` props apply to the container.
+The renderer supports lists, tables, code, quotes and links. It escapes raw
+HTML and replaces remote images with links to avoid background requests.
+Unfinished code spans or fences, broken links, unmatched strong formatting
+and unsupported destinations show a warning with the source line when
+available. The entire original text remains available as plain text.
+The preview also falls back above 128 Ki characters or 16,000 elements.
+Use the original string for editing, copying, export and persistence.
+
 ## Use the components
 
 From a consumer checkout, run `git submodule update --init --checkout -- lib`.
