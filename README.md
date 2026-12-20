@@ -45,6 +45,65 @@ export function Overview({ page, change, total, rows }: {
   Hosts supply their theme. No account state, global CSS or API client is
   included.
 
+## Selection and bulk operations
+
+`BulkTable<T>` combines `Table` and `Pager` for a complete filtered list.
+The header checkbox toggles selectable rows on the current page. **Select
+all matching rows** includes the other pages. **Clear selection** clears
+every page. Rows keep their selection by ID when sorted and lose it when
+removed or disabled. Only one page of cells mounts at a time.
+
+Each operation supplies a label, an optional eligibility check and a handler.
+Use `review` for actions that need a preview and confirmation. The table shows
+how many selected rows qualify and passes only those rows to the handler.
+
+```tsx
+import { BulkTable, type BulkOperation, type BulkResult } from './lib/ui';
+
+type Note = { id: string; title: string; canArchive: boolean };
+function NotesTable({scope, notes, archive}: {
+  scope: string;
+  notes: Note[];
+  archive: (notes: readonly Note[], signal: AbortSignal) => Promise<BulkResult>;
+}) {
+  const operations: BulkOperation<Note>[] = [
+    {
+      id: 'copy', label: 'Copy IDs',
+      async run(rows) {
+        await navigator.clipboard.writeText(rows.map(row => row.id).join('\n'));
+        return {keepSelection: true, message: 'Copied the selected IDs.'};
+      },
+    },
+    {
+      id: 'archive', label: 'Archive', eligible: row => row.canArchive,
+      review: rows => <ul>{rows.map(row => <li key={row.id}>{row.title}</li>)}</ul>,
+      run: archive,
+    },
+  ];
+  return <BulkTable key={scope} label="Notes" rows={notes} pageSize={20}
+    rowId={row => row.id} rowLabel={row => row.title + ' ' + row.id}
+    columns={[{key: 'title', header: 'Title'}]}
+    renderCells={row => <th scope="row">{row.title}</th>}
+    operations={operations} />;
+}
+```
+
+- Pass all matching rows with unique, stable IDs. Give the table a different
+  React `key` for each account or list scope. Use `selectable` to exclude rows
+  from every operation. Supply a nonempty, unique ID for each operation.
+- `renderCells(row, selected, locked)` returns the cells after the checkbox.
+  Disable custom row actions while `locked` is true. Use `className` for the
+  table and `wrapperClassName` for the height of the scroll region.
+- Treat rows as immutable. A change to the reviewed rows or their eligibility
+  cancels confirmation. Check current access and revisions on the server.
+- `run(rows, signal)` may be synchronous or asynchronous. Forward the abort
+  signal to stop outstanding requests on unmount. A successful operation
+  clears its rows unless it returns `{keepSelection: true}`. For partial
+  success return `{failedIds: [...], message: '...'}`. Failed and skipped
+  rows stay selected for review. Include only user-safe text in `message`.
+  If the result is unknown, throw. The table preserves the selection and
+  hides exception details.
+
 ## Version history
 
 Use `VersionHistory<T, D>` for a newest-first history. Each consumer supplies
@@ -88,8 +147,8 @@ only with a message safe for the viewer. Other exceptions remain private.
 ## Verify changes
 
 In a standalone CDK checkout with Node 22, use `npm ci` and `npm test`.
-The tests exercise server-rendered semantics, paging, deferred imports,
-retry and unmount behavior.
+The tests exercise server-rendered semantics, paging, cross-page selection,
+review and partial failures, deferred imports, retry and unmount behavior.
 
 The core and each optional package initialize the pinned checkout before
 building. Run `bash lib/ci/check-pin.sh` in the consumer after checkout.

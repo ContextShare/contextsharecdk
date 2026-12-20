@@ -1,0 +1,190 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import React from 'react';
+import {renderToStaticMarkup} from 'react-dom/server';
+import renderer from 'react-test-renderer';
+import cdk from '../dist/index.js';
+
+const {BulkTable} = cdk;
+const {createElement:h} = React;
+const {act,create} = renderer;
+const rows = ['a','b','c','d'].map(id => ({id}));
+const basic = {id:'copy', label:'Copy', run:() => ({keepSelection:true, message:'Copied.'})};
+const props = {label:'Notes',rows,rowId:row=>row.id,rowLabel:row=>'note '+row.id,
+  columns:[{key:'name',header:'Name'}],pageSize:2,operations:[basic],
+  renderCells:(row,checked,locked)=>h('th',{scope:'row','data-selected':checked,'data-locked':locked},row.id)};
+function render(extra = {}, options) {
+  let view;
+  act(()=>{view=create(h(BulkTable,{...props,...extra}),options);});
+  return view;
+}
+function update(view,extra) {act(()=>view.update(h(BulkTable,{...props,...extra})));}
+const buttons = view=>view.root.findAllByType('button');
+const button = (view,name)=>buttons(view).find(b=>b.props['aria-label']===name || b.children.join('')===name);
+const press = (view,name)=>act(async()=>button(view,name).props.onClick());
+const inputs = view=>view.root.findAllByType('input');
+const check = (view,index=0)=>act(()=>inputs(view)[index].props.onChange());
+const checked = view=>inputs(view).slice(1).map(c=>c.props.checked);
+const text = view=>JSON.stringify(view.toJSON());
+
+test('row controls, table header, empty state and pager are accessible',()=>{
+  const many=Array.from({length:280},(_,i)=>({id:String(i)}));
+  const markup = renderToStaticMarkup(h(BulkTable,{...props,rows:many,pageSize:20}));
+  assert.match(markup, /<table aria-label="Notes"/);
+  assert.match(markup, /<th scope="col"[^>]*>Name/);
+  assert.match(markup, /Select rows on this page/);
+  assert.match(markup, /Select note 19/);
+  assert.doesNotMatch(markup, /Select note 20/);
+  assert.match(markup, /Select all 280 matching rows/);
+  assert.match(markup, /Next Notes/);
+  const view=render({rows:[],empty:'No notes.'});
+  assert.equal(inputs(view)[0].props.disabled,true);
+  assert.equal(button(view,'Copy').props.disabled,true);
+  assert.equal(view.root.findByType('td').props.colSpan,2);
+  assert.match(text(view),/No notes\./);
+});
+
+test('partial page header is mixed and page selection preserves other pages',async()=>{
+  const header={};
+  const region={};
+  const view = render({}, {createNodeMock:el=>el.props['aria-label']==='Select rows on this page'
+    ? header : el.props.role==='region' ? region : null});
+  assert.equal(header.indeterminate,false);
+  check(view,2);
+  assert.equal(header.indeterminate,true);
+  assert.equal(inputs(view)[0].props['aria-checked'],'mixed');
+  assert.equal(view.root.findByProps({scope:'row','data-selected':true}).children[0],'b');
+  check(view);
+  assert.equal(header.indeterminate,false);
+  assert.deepEqual(checked(view),[true,true]);
+  region.scrollTop=210;
+  await press(view,'Next Notes');
+  assert.equal(region.scrollTop,0);
+  assert.deepEqual(checked(view),[false,false]);
+  check(view,1);
+  await press(view,'Previous Notes');
+  check(view);
+  assert.deepEqual(checked(view),[false,false]);
+  await press(view,'Next Notes');
+  assert.deepEqual(checked(view),[true,false]);
+  await press(view,'Clear selection');
+  assert.deepEqual(checked(view),[false,false]);
+  assert.equal(button(view,'Copy').props.disabled,true);
+});
+
+test('all matching selects only available rows and operation eligibility is explicit',async()=>{
+  let received;
+  const view=render({selectable:r=>r.id!=='a',operations:[basic,
+    {id:'save',label:'Save',eligible:r=>r.id!=='d',run:items=>{received=items;}}]});
+  assert.equal(inputs(view)[1].props.disabled,true);
+  await press(view,'Select all 3 matching rows');
+  assert.deepEqual(checked(view),[false,true]);
+  assert.equal(inputs(view)[0].props.checked,true);
+  await press(view,'Copy');
+  assert.match(text(view),/Copied\./);
+  assert.deepEqual(checked(view),[false,true]);
+  await press(view,'Save (2 of 3)');
+  assert.deepEqual(received,[rows[1],rows[2]]);
+  assert.deepEqual(checked(view),[false,false]);
+  await press(view,'Next Notes');
+  assert.deepEqual(checked(view),[false,true]);
+  assert.equal(button(view,'Save (0 of 1)').props.disabled,true);
+});
+
+test('sort, filtering, permission changes and new scopes cannot resurrect old selections',async()=>{
+  const view=render();
+  check(view,1);
+  update(view,{rows:[...rows].reverse()});
+  assert.deepEqual(checked(view),[false,false]);
+  await press(view,'Next Notes');
+  assert.deepEqual(checked(view),[false,true]);
+  update(view,{rows:[rows[1]]});
+  assert.deepEqual(checked(view),[false]);
+  update(view,{});
+  assert.deepEqual(checked(view),[false,false]);
+  check(view);
+  update(view,{selectable:row=>row.id!=='a'});
+  update(view,{});
+  assert.deepEqual(checked(view),[false,true]);
+  update(view,{key:'new-owner'});
+  assert.deepEqual(checked(view),[false,false]);
+});
+
+test('invalid identities cannot cause ambiguous submissions',()=>{
+  for (const extra of [{rows:[rows[0],rows[0]]},{rows:[{id:''}]},{operations:[basic,basic]}]) {
+    const view=render(extra);
+    assert.match(view.root.findByProps({role:'alert'}).children.join(''),/unique ID/);
+    assert.equal(inputs(view).length,0);
+    assert.equal(buttons(view).length,0);
+  }
+});
+
+test('review, cancel and confirmed writes use exactly the reviewed eligible rows',async()=>{
+  const calls=[];
+  const save={id:'save',label:'Save',review:items=>h('p',null,items.map(item=>item.id).join(',')),
+    run:items=>{calls.push(items);}};
+  const options = {operations:[save]};
+  const view=render(options);
+  check(view);
+  await press(view,'Save');
+  assert.match(text(view),/a,b/);
+  assert.ok(inputs(view).every(c=>c.props.disabled));
+  assert.equal(button(view,'Next Notes').props.disabled,true);
+  await press(view,'Cancel');
+  assert.equal(calls.length,0);
+  await press(view,'Save');
+  update(view,{...options,rows:[{...rows[0],revision:2},...rows.slice(1)]});
+  assert.equal(button(view,'Confirm Save'),undefined);
+  assert.match(text(view),/Review the rows again/);
+  await press(view,'Save');
+  await press(view,'Confirm Save');
+  assert.deepEqual(calls,[[{id:'a',revision:2},rows[1]]]);
+  assert.deepEqual(checked(view),[false,false]);
+});
+
+test('pending work disables controls, resists repeat clicks and retains failures for retry',async()=>{
+  let resolve;
+  let calls=0;
+  const op={id:'save',label:'Save',run:async()=>{
+    calls++;
+    return new Promise(done=>{resolve=done;});
+  }};
+  const view=render({operations:[op]});
+  check(view);
+  const submit=button(view,'Save').props.onClick;
+  let task;
+  act(()=>{task=submit(); void submit();});
+  assert.equal(calls,1);
+  assert.equal(view.root.findByType('table').props['aria-busy'],true);
+  assert.ok([...inputs(view),...buttons(view)].every(c=>c.props.disabled));
+  await act(async()=>{resolve({failedIds:['b']});await task;});
+  assert.deepEqual(checked(view),[false,true]);
+  assert.equal(view.root.findByProps({role:'alert'}).children[0],'1 completed, 1 failed.');
+  assert.equal(button(view,'Save').props.disabled,false);
+});
+
+test('unexpected failures retain the selection and keep exception text private',async()=>{
+  for (const run of [()=>{throw Error('secret');},async()=>({failedIds:['secret']})]) {
+    const view=render({operations:[{...basic,run}]});
+    check(view);
+    await press(view,'Copy');
+    assert.deepEqual(checked(view),[true,true]);
+    assert.match(text(view),/Could not verify/);
+    assert.doesNotMatch(text(view),/secret/);
+  }
+});
+
+test('changing scopes aborts a pending operation and ignores its late result',async()=>{
+  let signal,resolve,task;
+  const view=render({operations:[{...basic,run:(_,s)=>{
+    signal=s;
+    return new Promise(done=>{resolve=done;});
+  }}]});
+  check(view);
+  act(()=>{task=button(view,'Copy').props.onClick();});
+  update(view,{key:'other',busy:true});
+  assert.equal(signal.aborted,true);
+  assert.ok([...inputs(view),...buttons(view)].every(c=>c.props.disabled));
+  await act(async()=>{resolve({message:'private result'});await task;});
+  assert.doesNotMatch(text(view),/private result/);
+});
