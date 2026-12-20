@@ -1,8 +1,16 @@
 import { createElement, memo, type ReactNode } from 'react';
 import MarkdownIt from 'markdown-it';
 
-export type MarkdownProps = { text:string; className?:string; label?:string };
+export type MarkdownProps = {
+  text:string;
+  className?:string;
+  label?:string;
+  baseUrl?:string;
+  headingIds?:boolean;
+  softBreaks?:'line'|'space';
+};
 export type MarkdownIssue = { reason:string; line?:number };
+export type MarkdownHeading = { id:string; title:string; level:number };
 const parser = new MarkdownIt({html:false, linkify:true, maxNesting:32});
 type Tokens = ReturnType<typeof parser.parse>;
 
@@ -69,6 +77,30 @@ export function lintMarkdown(text:string):MarkdownIssue | null {
   return parse(text).issue ?? null;
 }
 
+function headings(tokens:Tokens):MarkdownHeading[] {
+  const sections:MarkdownHeading[]=[];
+  const used=new Map<string, number>();
+  tokens.forEach((token,i)=>{
+    if (token.type!=='heading_open') return;
+    const title=(tokens[i+1]?.children ?? [])
+      .map(part=>part.type.endsWith('break') ? ' ' : part.content).join('').trim();
+    const base=title.toLowerCase().replace(/[^\p{L}\p{M}\p{N} _-]/gu,'').replace(/ /g,'-') || 'section';
+    let id=base;
+    let suffix=used.get(base) ?? 0;
+    while (used.has(id)) id=base+'-'+(++suffix);
+    used.set(base,suffix);
+    used.set(id,0);
+    sections.push({id,title,level:Number(token.tag.slice(1))});
+  });
+  return sections;
+}
+
+/** Build an outline from the same parsed headings and unique IDs as Markdown. */
+export function markdownHeadings(text:string):MarkdownHeading[] {
+  const parsed=parse(text);
+  return 'tokens' in parsed ? headings(parsed.tokens) : [];
+}
+
 const formats:Record<string,string>={
   p:'my-1.5 first:mt-0 last:mb-0',h1:'mb-2 mt-3 text-xl font-semibold',h2:'mb-2 mt-3 text-lg font-semibold',
   h3:'mb-1 mt-3 text-base font-semibold',h4:'mt-2 font-semibold',h5:'mt-2 font-semibold',h6:'mt-2 font-semibold',
@@ -79,13 +111,24 @@ const formats:Record<string,string>={
   a:'text-sky-700 underline underline-offset-2 dark:text-sky-300',
 };
 const code='rounded bg-slate-100 px-1 py-0.5 font-mono text-[0.93em] dark:bg-slate-800';
-const link=(href:string)=>({href,rel:'noopener noreferrer nofollow',target:'_blank',className:formats.a});
+type RenderOptions=Pick<MarkdownProps,'headingIds'|'baseUrl'|'softBreaks'>;
+function link(href:string,{baseUrl,headingIds}:RenderOptions) {
+  if (headingIds && href.startsWith('#')) return {href,className:formats.a};
+  if (baseUrl && !href.startsWith('#') && !/^[a-z][a-z0-9+.-]*:/i.test(href)) {
+    if (!/^https?:\/\//i.test(baseUrl) || !safeLink(baseUrl)) throw new Error('Invalid link base');
+    href=new URL(href,baseUrl).href;
+    if (!safeLink(href)) throw new Error('Invalid resolved link');
+  }
+  return {href,rel:'noopener noreferrer nofollow',target:'_blank',className:formats.a};
+}
 
 // Rendering is an allowlist of React nodes. No raw HTML, arbitrary attributes
 // or remote image requests are accepted, including in private transcripts.
-function render(tokens:Tokens):ReactNode[] {
+function render(tokens:Tokens,options:RenderOptions):ReactNode[] {
   let index=0;
-  function group(depth:number):ReactNode[] {
+  let section=0;
+  const outline=options.headingIds ? headings(tokens) : [];
+  function group(depth:number,inLink=false):ReactNode[] {
     if (depth>48) throw new Error('Markdown nesting');
     const children:ReactNode[]=[];
     while (index<tokens.length) {
@@ -96,21 +139,24 @@ function render(tokens:Tokens):ReactNode[] {
       if (token.nesting===1) {
         if (!Object.hasOwn(formats,tag)) throw new Error('Unknown format');
         const start=tag==='ol' ? token.attrGet('start') : null;
-        const props=tag==='a' ? link(String(token.attrGet('href'))) :
-          {className:formats[tag], ...(start ? {start:Number(start)} : {})};
-        const content=group(depth+1);
+        const id=type==='heading_open' ? outline[section++]?.id : undefined;
+        const props=tag==='a' ? link(String(token.attrGet('href')),options) :
+          {className:formats[tag], id, ...(start ? {start:Number(start)} : {})};
+        const content=group(depth+1,inLink || tag==='a');
         if (token.hidden) children.push(...content);
         else if (tag==='table') children.push(<div key={key} className="my-2 max-w-full overflow-x-auto" tabIndex={0}>
           <table className={formats.table}>{content}</table></div>);
         else children.push(createElement(tag,{key,...props},content));
-      } else if (type==='inline') children.push(<span key={key}>{render(token.children ?? [])}</span>);
+      } else if (type==='inline') children.push(<span key={key}>{render(token.children ?? [],options)}</span>);
       else if (type==='text'||type==='text_special') children.push(content);
+      else if (type==='softbreak' && options.softBreaks==='space') children.push(' ');
       else if (type==='softbreak'||type==='hardbreak') children.push(<br key={key}/>);
       else if (type==='hr') children.push(<hr key={key} className="my-3 border-slate-300 dark:border-slate-700"/>);
       else if (type==='code_inline') children.push(<code key={key} className={code}>{content}</code>);
       else if (type==='code_block'||type==='fence') children.push(<pre key={key} tabIndex={0}
         className="my-2 max-w-full overflow-x-auto whitespace-pre rounded-md bg-slate-100 p-3 text-[0.93em] dark:bg-slate-800"><code>{content}</code></pre>);
-      else if (type==='image') children.push(<a key={key} {...link(String(token.attrGet('src')))}>{content||'View image'}</a>);
+      else if (type==='image') children.push(inLink ? content||'View image' :
+        <a key={key} {...link(String(token.attrGet('src')),options)}>{content||'View image'}</a>);
       else throw new Error('Unsupported Markdown');
     }
     return children;
@@ -118,13 +164,13 @@ function render(tokens:Tokens):ReactNode[] {
   return group(0);
 }
 
-export const Markdown = memo(function Markdown({text,className='',label}:MarkdownProps) {
+export const Markdown = memo(function Markdown({text,className='',label,...options}:MarkdownProps) {
   const result=parse(text);
   let issue=result.issue;
   const styles='min-w-0 max-w-full whitespace-normal [overflow-wrap:anywhere] '+className;
   if ('tokens' in result) {
     try {
-      return <div aria-label={label} className={styles} data-markdown="rendered">{render(result.tokens)}</div>;
+      return <div aria-label={label} className={styles} data-markdown="rendered">{render(result.tokens,options)}</div>;
     } catch {
       issue={reason:'Unsupported Markdown structure'};
     }

@@ -1,4 +1,4 @@
-export { Markdown, lintMarkdown, type MarkdownIssue, type MarkdownProps } from './markdown';
+export { Markdown, lintMarkdown, markdownHeadings, type MarkdownHeading, type MarkdownIssue, type MarkdownProps } from './markdown';
 export { Table, type Column, type TableProps } from './table';
 export { BulkTable, type BulkTableProps, type BulkOperation, type BulkResult } from './bulk-table';
 export { Pager, type PagerProps } from './pager';

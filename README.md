@@ -17,6 +17,31 @@ available. The entire original text remains available as plain text.
 The preview also falls back above 128 Ki characters or 16,000 elements.
 Use the original string for editing, copying, export and persistence.
 
+For a standalone document such as a repository README, use `headingIds`
+to generate unique heading anchors and open fragment links in place.
+`markdownHeadings(text)` returns the same `{ id, title, level }` entries
+for a table of contents, or an empty array if lint fails. Leave `headingIds`
+off for pages with multiple independent messages. Pass an absolute HTTP(S)
+`baseUrl` ending in a slash to resolve relative paths against a directory.
+`softBreaks="space"` joins wrapped source lines while preserving hard breaks.
+The default preserves line breaks in transcripts. A linked badge displays
+its alternative text as a single link without fetching the image.
+
+```tsx
+import { Markdown, markdownHeadings } from '@cdk/markdown';
+
+export function Readme({text}: {text: string}) {
+  const sections = markdownHeadings(text).filter(item => item.level === 2);
+  return <>
+    <nav aria-label="Contents">
+      {sections.map(item => <a key={item.id} href={'#' + item.id}>{item.title}</a>)}
+    </nav>
+    <Markdown text={text} headingIds softBreaks="space"
+      baseUrl="https://github.com/ContextShare/contextshare/blob/main/" />
+  </>;
+}
+```
+
 ## Use the components
 
 From a consumer checkout, run `git submodule update --init --checkout -- lib`.
