@@ -15,7 +15,7 @@ test('tables keep column and row headers, captions, sort order and escaping', ()
     h('tr',null,h('th',{scope:'row'},'Notes'),h('td',null,'234'))));
   assert.match(table, /aria-label="Files" aria-busy="true"/);
   assert.match(table, /<caption class="sr-only">&lt;private&gt;<\/caption>/);
-  assert.match(table, /<th scope="col" aria-sort="ascending">Name/);
+  assert.match(table, /<th scope="col"[^>]*aria-sort="ascending">Name/);
   assert.match(table, /<th scope="row">Notes/);
 });
 
@@ -35,6 +35,22 @@ test('counted pagination handles boundaries and text alternatives', () => {
     view.update(h(Pager,{...props,page:1,total}));
     assert.equal(view.toJSON(),null);
   }
+});
+
+test('counted pagers can jump to the first and last pages with separate button names', () => {
+  const calls = [];
+  const props = {label:'Session',page:2,total:30,limit:10,edges:true,change:page=>calls.push(page)};
+  const view = create(h(Pager,props));
+  const buttons = () => view.root.findAllByType('button');
+  assert.deepEqual(buttons().map(b=>b.props['aria-label']),['First page','Previous page','Next page','Last page']);
+  for (const action of buttons()) action.props.onClick();
+  assert.deepEqual(calls,[1,1,3,3]);
+  view.update(h(Pager,{...props,page:1}));
+  assert.deepEqual(buttons().map(b=>!!b.props.disabled),[true,true,false,false]);
+  view.update(h(Pager,{...props,page:3}));
+  assert.deepEqual(buttons().map(b=>!!b.props.disabled),[false,false,true,true]);
+  view.update(h(Pager,{label:'History',page:1,hasMore:true,edges:true,change:()=>{}}));
+  assert.deepEqual(buttons().map(b=>b.props['aria-label']),['Previous History','Next History']);
 });
 
 test('unknown totals support closing pages and pending requests', () => {
