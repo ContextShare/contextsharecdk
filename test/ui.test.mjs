@@ -5,9 +5,19 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import renderer from 'react-test-renderer';
 import cdk from '../dist/index.js';
 
-const { Table, Pager, Widget, lazyComponent } = cdk;
+const { Table, Pager, Widget, lazyComponent, formatBytes } = cdk;
 const { createElement: h } = React;
 const { act, create } = renderer;
+
+test('byte labels use binary boundaries and the requested display precision', () => {
+  assert.equal(formatBytes(0), (0).toLocaleString() + ' B');
+  assert.equal(formatBytes(1023), (1023).toLocaleString() + ' B');
+  for (const [index, unit] of ['KiB', 'MiB', 'GiB', 'TiB', 'PiB'].entries()) {
+    assert.equal(formatBytes(1024 ** (index + 1)), (1).toLocaleString() + ' ' + unit);
+  }
+  assert.equal(formatBytes(1280), (1.3).toLocaleString() + ' KiB');
+  assert.equal(formatBytes(1280, 2), (1.25).toLocaleString() + ' KiB');
+});
 
 test('tables keep column and row headers, captions, sort order and escaping', () => {
   const table = renderToStaticMarkup(h(Table, {label:'Files', caption:'<private>', busy:true,
