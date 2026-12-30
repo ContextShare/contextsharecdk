@@ -5,3 +5,4 @@ export { Pager, type PagerProps } from './pager';
 export { Widget, lazyComponent } from './lazy';
 export * as styles from './styles';
 export { VersionHistory, HistoryConflictError, pageHistory, type HistoryPage, type VersionHistoryProps } from './history';
+export { HistoryButton, HistoryDialog, HistoryPopup, type HistoryDialogProps, type HistoryPopupProps } from './history';

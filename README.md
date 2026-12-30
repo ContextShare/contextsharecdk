@@ -144,21 +144,24 @@ function NotesTable({scope, notes, archive}: {
 
 ## Version history
 
-Use `VersionHistory<T, D>` for a newest-first history. Each consumer supplies
+Use `HistoryPopup<T, D>` at the end of an item. Each consumer supplies
 its own authorized page reader, row summary, preview and mutation handlers.
-The component handles paging, cancellation, loading and retry, keyboard
-disclosures, the current badge and duplicate-click protection.
+The lower-right backup button opens a modal with a theme-aware 50% backdrop.
+Scroll down to older versions or up to newer versions. The arrows, timeline
+and keyboard work on the same selection. Hover or focus a timeline tick to
+preview its timestamp. The popup loads more metadata as you reach the last
+sheet and renders only the selected body. Cancel closes without a write.
 
 ```tsx
-import { VersionHistory, pageHistory } from './lib/ui';
+import { HistoryPopup, pageHistory } from './lib/ui';
 
-type Snapshot = { id: string; text: string };
+type Snapshot = { id: string; text: string; savedAt: string };
 function Notes({id, versions, edit}: {
   id: string;
   versions: Snapshot[];
   edit: (value: Snapshot) => void;
 }) {
-  return <VersionHistory<Snapshot> title="Notes history"
+  return <HistoryPopup<Snapshot> title="Notes history" dateTime={row => row.savedAt}
     historyKey={id + '/' + versions[0]?.id}
     loadPage={async before => pageHistory(versions, before)}
     getId={row => row.id} isCurrent={row => row === versions[0]}
@@ -171,8 +174,10 @@ Use `pageHistory` for an immutable local array. Remote readers receive the
 previous response's opaque `next` cursor and an abort signal. Return
 `{ items, next: null }` for the last page. Forward the signal to fetch.
 For metadata-only rows, provide `loadRevision(item, signal)` to retrieve
-the body on expansion. Requests stop on close or after 30 seconds.
-Set `expanded` inside an existing labelled dialog.
+the selected body. Requests stop on close or after 30 seconds.
+Use `HistoryButton` and `HistoryDialog` for a controlled flow when the
+parent needs to validate a scope before opening. The original
+`VersionHistory` is available to older consumers.
 
 Change `historyKey` when switching documents, identities or reviewed heads.
 Use a non-secret identifier. Unmount the view on sign-out. Missing edit or

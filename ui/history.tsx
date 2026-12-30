@@ -1,10 +1,10 @@
 'use client';
 
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Widget } from './lazy';
 import { Pager } from './pager';
 import { checkedPage, HistoryConflictError, type HistoryPage } from './revisions';
-import { button, divider, focus, panel, quiet, selected } from './styles';
+import { button, divider, focus, panel, primary, quiet, selected } from './styles';
 
 export { pageHistory, HistoryConflictError, type HistoryPage } from './revisions';
 
@@ -40,15 +40,14 @@ const failure = (cause: unknown, fallback: string) =>
 
 // Mount a new read for each resource/page/disclosure. Never share a cached
 // document between identities. Inline adapters can rerender without refetching.
-function ReadHistory<T>({load, name, children}: {
+function ReadHistory<T>({load, name, children, receive}: {
   load: (signal: AbortSignal) => Promise<T>;
   name: string;
-  children: (value: T) => ReactNode;
-}) {
+} & ({children: (value: T) => ReactNode; receive?:never} | {receive:(value:T)=>void; children?:never})) {
   const [read, setRead] = useState<Read<T>>({status: 'loading'});
   const [attempt, setAttempt] = useState(0);
-  const loader = useRef(load);
-  useEffect(() => { loader.current = load; });
+  const loader = useRef({load,receive});
+  useEffect(() => { loader.current = {load,receive}; });
   useEffect(() => {
     const controller = new AbortController();
     const {signal} = controller;
@@ -58,8 +57,10 @@ function ReadHistory<T>({load, name, children}: {
     }, 30000);
     async function resolve() {
       try {
-        const value = await loader.current(signal);
-        if (!signal.aborted) setRead({status: 'ready', value});
+        const value = await loader.current.load(signal);
+        if (signal.aborted) return;
+        if (loader.current.receive) loader.current.receive(value);
+        else setRead({status: 'ready', value});
       } catch (error) {
         if (!signal.aborted) setRead({status: 'failed', message: failure(error,
           'Could not load ' + name + '. Check your access and connection.')});
@@ -79,7 +80,7 @@ function ReadHistory<T>({load, name, children}: {
       setAttempt(n => n + 1);
     }}>Retry {name}</button>
   </div>;
-  return <>{children(read.value)}</>;
+  return <>{children?.(read.value)}</>;
 }
 
 function Revisions<T,D>(props: VersionHistoryProps<T,D>) {
@@ -169,4 +170,304 @@ export function VersionHistory<T, D = T>(props: VersionHistoryProps<T,D>) {
   const list = <Revisions key={props.historyKey} {...props} />;
   return props.expanded ? <section aria-label={props.title}>{list}</section> :
     <div className={panel}><Widget title={props.title}>{list}</Widget></div>;
+}
+
+type HistoryViewProps<T,D> = VersionHistoryProps<T,D> & {dateTime:(item:T)=>string};
+export type HistoryPopupProps<T,D=T> = HistoryViewProps<T,D> & {
+  triggerLabel?:string;
+  className?:string;
+};
+export type HistoryDialogProps<T,D=T> = HistoryViewProps<T,D> & {
+  onClose:(reason:'cancel'|'apply'|'edit')=>void;
+};
+
+const iconButton = 'inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-slate-600 hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-40 dark:text-slate-300 dark:hover:bg-slate-800' + focus;
+
+/** Place at the end of an item's actions, or use HistoryPopup for a local trigger. */
+export function HistoryButton({label,onClick,disabled,className=''}:{
+  label:string; onClick:()=>void; disabled?:boolean; className?:string;
+}) {
+  return <button type="button" aria-label={label} title={label} aria-haspopup="dialog" disabled={disabled}
+    className={iconButton+' '+className} onClick={onClick}>
+    <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor"
+      strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M3 4v5h5M3.6 9a9 9 0 1 1 0 6M12 7v5l3 2"/>
+    </svg>
+  </button>;
+}
+
+function timestamp(value:string) {
+  const date = new Date(value);
+  return Number.isFinite(date.getTime()) ? date.toLocaleString(undefined,{dateStyle:'medium',timeStyle:'medium'}) :
+    'Unknown time';
+}
+
+type Stream<T> = HistoryPage<T> & {cursors:string[]};
+
+/** The active sheet alone can load a document. The final scroll stop reads the next page. */
+function HistoryWindow<T,D>(props:HistoryDialogProps<T,D>) {
+  const titleId=useId();
+  const confirmId=useId();
+  const applyButton=useRef<HTMLButtonElement>(null);
+  const modal=useRef<HTMLDialogElement>(null);
+  const deck=useRef<HTMLDivElement>(null);
+  const active=useRef(0);
+  const move=useRef(false);
+  const busy=useRef(false);
+  const [pending,setPending]=useState(false);
+  const [confirming,setConfirming]=useState(false);
+  const locked=pending || confirming;
+  const [stream,setStream]=useState<Stream<T>>();
+  const [index,setIndex]=useState(0);
+  const [hover,setHover]=useState<string>();
+  const [error,setError]=useState('');
+  const items=stream?.items ?? [];
+  const hasMore=!stream || stream.next!==null;
+  const count=items.length+Number(hasMore);
+  const from=Math.max(0,index-2), through=Math.min(items.length,index+3);
+
+  useEffect(()=>{
+    const element=modal.current;
+    if (!element) return;
+    const trigger=element.ownerDocument.activeElement;
+    element.showModal();
+    deck.current?.focus();
+    return ()=>{
+      element.close();
+      if (!element.ownerDocument.hidden && trigger instanceof HTMLElement && trigger.isConnected) trigger.focus();
+    };
+  },[]);
+
+  useEffect(()=>{
+    const node=deck.current;
+    if (!node || typeof ResizeObserver==='undefined') return;
+    const observer=new ResizeObserver(()=>{node.scrollTop=active.current*node.getBoundingClientRect().height;});
+    observer.observe(node);
+    return ()=>observer.disconnect();
+  },[]);
+
+  useEffect(()=>{
+    const node=deck.current;
+    if (!node || locked) return;
+    let distance=0, lastEvent=0, lastStep=-Infinity;
+    function wheel(event:WheelEvent) {
+      if (!node || event.ctrlKey || event.shiftKey || event.defaultPrevented ||
+        Math.abs(event.deltaX)>=Math.abs(event.deltaY)) return;
+      const direction=Math.sign(event.deltaY);
+      // Let long previews scroll normally until the reader reaches an edge.
+      for (let part=event.target as HTMLElement|null; part && part!==node; part=part.parentElement) {
+        if (part.scrollHeight<=part.clientHeight || !/^(auto|scroll)$/.test(getComputedStyle(part).overflowY)) continue;
+        if (direction<0 ? part.scrollTop>1 : part.scrollTop+part.clientHeight<part.scrollHeight-1) return;
+      }
+      event.preventDefault();
+      if (event.timeStamp-lastEvent>200 || Math.sign(distance)!==direction) distance=0;
+      lastEvent=event.timeStamp;
+      if (lastEvent-lastStep<220) return;
+      distance+=event.deltaMode ? direction*60 : event.deltaY;
+      if (Math.abs(distance)<48) return;
+      lastStep=lastEvent;
+      distance=0;
+      const smooth=!window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      node.scrollTo({top:(active.current+direction)*node.getBoundingClientRect().height,behavior:smooth?'smooth':'instant'});
+    }
+    node.addEventListener('wheel',wheel,{passive:false});
+    return ()=>node.removeEventListener('wheel',wheel);
+  },[locked]);
+
+  // Seek after the target sheet is mounted, including jumps from the timeline.
+  useLayoutEffect(()=>{
+    const node=deck.current;
+    if (move.current && node) node.scrollTop=index*node.getBoundingClientRect().height;
+    move.current=false;
+  },[index]);
+
+  function choose(position:number,scroll=true) {
+    if (busy.current || confirming || position<0 || position>=count || position===active.current) return;
+    active.current=position;
+    move.current=scroll;
+    setIndex(position);
+    setHover(undefined);
+    setError('');
+  }
+
+  function more() {
+    const before=stream?.next ?? null;
+    const cursors=before===null ? [] : [...(stream?.cursors ?? []),before];
+    return <ReadHistory<HistoryPage<T>> name="history" key={before} load={async signal=>{
+      const page=checkedPage(await props.loadPage(before,signal),props.getId,cursors);
+      const previous=new Set(items.map(props.getId));
+      if (page.items.some(item=>previous.has(props.getId(item)))) throw Error('Duplicate version in history.');
+      return page;
+    }} receive={page=>{
+      if (!page.items.length && index>0) choose(index-1);
+      setStream({items:[...items,...page.items],next:page.next,cursors});
+    }} />;
+  }
+
+  async function apply(kind:'edit'|'apply',action:Action<T,D>,value:D,item:T) {
+    if (props.disabled || busy.current) return;
+    busy.current=true;
+    setPending(true);
+    setError('');
+    try {
+      await action(value,item);
+      props.onClose(kind);
+    } catch (cause) {
+      setError(failure(cause,'History could not save this version. Refresh the latest version and try again.'));
+      setConfirming(false);
+    } finally {
+      busy.current=false;
+      setPending(false);
+    }
+  }
+
+  function keepReviewing() {
+    if (busy.current) return;
+    setConfirming(false);
+    requestAnimationFrame(()=>applyButton.current?.focus());
+  }
+
+  function documentView(item:T,current:boolean,value:D) {
+    const {onEdit,onRestore}=props;
+    const restore=onRestore && !current && (props.canRestore?.(value,item) ?? true);
+    const edit=onEdit && (props.canEdit?.(value,item) ?? true);
+    const time=hover ?? props.dateTime(item);
+    return <>
+      <div className="min-h-0 flex-1 overflow-auto px-3 py-2 sm:px-5" tabIndex={0} aria-label="Version preview"
+        role="region">{props.preview(value,item)}</div>
+      <footer className={'max-h-[60%] shrink-0 space-y-1 overflow-y-auto border-t px-3 py-2 sm:px-5 '+divider}>
+        <time dateTime={time} className={'block text-xs tabular-nums '+quiet}>{timestamp(time)}</time>
+        {error && <p role="alert" className="text-amber-800 dark:text-amber-200">{error}</p>}
+        {confirming && restore ? <div role="group" aria-labelledby={confirmId} className="space-y-2" aria-busy={pending}>
+          <p id={confirmId} role="alert" className="font-medium">{props.confirmRestore}</p>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" className={primary} disabled={pending || props.disabled}
+              onClick={()=>void apply('apply',onRestore,value,item)}>{pending?'Applying…':'Confirm apply'}</button>
+            <button type="button" className={button} disabled={pending} autoFocus onClick={keepReviewing}>Keep reviewing</button>
+          </div>
+        </div> : (restore || edit) && <div className="flex flex-wrap items-center gap-2" aria-busy={pending}>
+          {restore && <button type="button" className={primary} disabled={pending || props.disabled} ref={applyButton}
+            aria-label={props.restoreLabel?.(item)} onClick={()=>{
+              if (props.confirmRestore) {setError('');setHover(undefined);setConfirming(true);}
+              else void apply('apply',onRestore,value,item);
+            }}>Apply</button>}
+          {edit && <button type="button" className={button} disabled={pending || props.disabled}
+            onClick={()=>void apply('edit',onEdit,value,item)}>{props.editLabel?.(item) ?? 'Edit as new version'}</button>}
+        </div>}
+      </footer>
+    </>;
+  }
+
+  function sheet(item:T,position:number) {
+    const visible=position===index;
+    const current=props.isCurrent?.(item) ?? position===0;
+    const read=props.loadRevision;
+    return <article key={props.getId(item)} aria-hidden={!visible} aria-current={visible || undefined}
+      className="relative h-full snap-start snap-always pb-2 pt-5">
+      {position+1<count && <div aria-hidden="true" className="absolute inset-x-6 top-0 h-12 rounded-t-xl border border-slate-300 bg-slate-200 dark:border-slate-600 dark:bg-slate-700" />}
+      {position+1<count && <div aria-hidden="true" className="absolute inset-x-3 top-2 h-12 rounded-t-xl border border-slate-300 bg-slate-100 dark:border-slate-600 dark:bg-slate-800" />}
+      <div className={panel+' relative flex h-full min-w-0 flex-col overflow-hidden shadow-md'}>
+        <div className={'flex max-h-[30%] shrink-0 flex-wrap items-center justify-between gap-1 overflow-y-auto border-b px-3 py-2 font-medium sm:px-5 sm:py-3 '+divider}>
+          <span className="min-w-0">{props.summary(item)}</span>
+          {current && <span className={'rounded-full px-2 py-0.5 text-xs '+selected}>Current</span>}
+        </div>
+        {visible && (read ? <ReadHistory name="revision" load={signal=>read(item,signal)}>
+          {value=>documentView(item,current,value)}
+        </ReadHistory> : documentView(item,current,item as unknown as D))}
+      </div>
+    </article>;
+  }
+
+  function step(direction:-1|1) {
+    const label=direction===-1?'Newer version':'Older version';
+    return <button type="button" className={iconButton} aria-label={label} title={label}
+      disabled={locked || (direction===-1 ? index===0 : index+1>=count)} onClick={()=>choose(index+direction)}>
+      <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor"
+        strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d={direction===-1?'m5 15 7-7 7 7':'m5 9 7 7 7-7'}/>
+      </svg>
+    </button>;
+  }
+
+  const first=Math.max(0,Math.min(index-4,items.length-9));
+  return <dialog ref={modal} aria-labelledby={titleId}
+    className="m-auto h-[min(90dvh,52rem)] max-h-[calc(100dvh-1rem)] w-[calc(100%-1rem)] max-w-5xl overflow-hidden rounded-2xl bg-slate-50 p-2 text-sm text-slate-950 shadow-2xl backdrop:bg-slate-950/50 dark:bg-slate-950 dark:text-slate-50 dark:backdrop:bg-black/50 sm:p-5"
+    onCancel={event=>{event.preventDefault(); if (confirming) keepReviewing(); else if (!busy.current) props.onClose('cancel');}}
+    onKeyDown={event=>{
+      event.stopPropagation();
+      if (event.altKey || event.metaKey || event.ctrlKey || event.shiftKey || event.defaultPrevented) return;
+      if (event.target!==deck.current && event.target!==modal.current &&
+          !(event.target instanceof HTMLButtonElement && event.target.closest('nav'))) return;
+      const step=event.key==='ArrowDown'||event.key==='PageDown'?1:event.key==='ArrowUp'||event.key==='PageUp'?-1:0;
+      if (step) {event.preventDefault(); choose(index+step);}
+    }}>
+    <div className="flex h-full min-w-0 flex-col gap-2 [overflow-wrap:anywhere]">
+      <header className="flex items-center justify-between gap-2">
+        <h2 id={titleId} className="min-w-0 pl-1 text-base font-semibold">{props.title}</h2>
+        <button type="button" className={button} disabled={pending} onClick={()=>props.onClose('cancel')}>Cancel</button>
+      </header>
+      <div className="flex min-h-0 flex-1 gap-1 sm:gap-3">
+        <div ref={deck} tabIndex={0} role="region" aria-label="Versions, newest first"
+          className={'min-h-0 min-w-0 flex-1 snap-y snap-mandatory overscroll-contain rounded-lg px-1 [overflow-anchor:none] '+
+            (locked?'overflow-hidden':'overflow-y-auto')+focus}
+          onScroll={event=>{
+            const node=event.currentTarget;
+            const height=node.getBoundingClientRect().height;
+            if (height) choose(Math.round(node.scrollTop/height),false);
+          }}>
+          {/* Two neighbors on each side keep swipe transitions smooth. The
+              spacers preserve the native scroll range without rendering every version. */}
+          {from>0 && <div aria-hidden="true" style={{height:from*100+'%'}} />}
+          {items.slice(from,through).map((item,n)=>sheet(item,from+n))}
+          {through<items.length && <div aria-hidden="true" style={{height:(items.length-through)*100+'%'}} />}
+          {/* A new cursor needs a new scroll target. Reusing the old target
+              makes native scroll snap follow it to the end of each page. */}
+          {hasMore && <div key={'cursor-'+items.length} className="flex h-full snap-start snap-always items-center justify-center">
+            {index===items.length && more()}
+          </div>}
+          {!count && <p role="status" className={quiet}>{props.empty ?? 'No versions recorded.'}</p>}
+        </div>
+        <nav aria-label="Version navigation" className="flex w-10 shrink-0 flex-col items-center justify-center gap-1">
+          {step(-1)}
+          <div className="flex min-h-0 flex-col justify-center gap-1 overflow-hidden">
+            {items.slice(first,first+9).map((item,n)=>{
+              const time=props.dateTime(item);
+              const position=first+n;
+              return <button key={props.getId(item)} type="button" aria-label={'Show version '+(position+1)+' · '+timestamp(time)}
+                disabled={locked} aria-current={position===index || undefined}
+                className={'flex h-7 w-10 items-center justify-center rounded-md hover:bg-slate-200 dark:hover:bg-slate-800'+focus}
+                onClick={()=>choose(position)} onFocus={()=>setHover(time)} onBlur={()=>setHover(undefined)}
+                onMouseEnter={()=>setHover(time)} onMouseLeave={()=>setHover(undefined)}>
+                <span className={position===index?'h-1 w-7 rounded-full bg-sky-700 dark:bg-sky-300':
+                  'h-0.5 w-4 rounded-full bg-slate-400 dark:bg-slate-500'} />
+              </button>;
+            })}
+          </div>
+          {step(1)}
+          {!!items.length && <p role="status" className={'text-center text-xs tabular-nums '+quiet}>
+            <span className="sr-only">Position </span>{Math.min(index+1,items.length)}
+            {hasMore ? '' : ' / '+items.length}
+          </p>}
+        </nav>
+      </div>
+    </div>
+  </dialog>;
+}
+
+/** Use with HistoryButton when a parent verifies scope before opening. */
+export function HistoryDialog<T,D=T>(props:HistoryDialogProps<T,D>) {
+  return <HistoryWindow key={props.historyKey} {...props} />;
+}
+
+function TriggeredHistory<T,D>(props:HistoryPopupProps<T,D>) {
+  const [open,setOpen]=useState(false);
+  return <div className={props.className ?? 'flex justify-end'}>
+    <HistoryButton label={props.triggerLabel ?? props.title} disabled={props.disabled} onClick={()=>setOpen(true)} />
+    {open && <HistoryDialog key={props.historyKey} {...props} onClose={()=>setOpen(false)} />}
+  </div>;
+}
+
+/** Opening a reviewed item is explicit. A different resource or reader starts closed. */
+export function HistoryPopup<T,D=T>(props:HistoryPopupProps<T,D>) {
+  return <TriggeredHistory key={props.historyKey} {...props} />;
 }
