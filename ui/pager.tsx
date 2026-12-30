@@ -8,20 +8,24 @@ export type PagerProps = Count & {
   busy?: boolean;
   compact?: boolean;
   buttonClassName?: string;
+  /** Full button names, also used as text when compact is false. */
+  previousText?: string;
+  nextText?: string;
   /** Show first and last page actions for a counted list. */
   edges?: boolean;
 };
 
 /** A one-based page for counted lists or APIs that return only has_more. */
 export function Pager({page, total, limit, hasMore, label, change, busy, compact = true,
-  buttonClassName = button, edges = false}: PagerProps) {
+  buttonClassName = button, previousText, nextText, edges = false}: PagerProps) {
   const pages = total == null ? undefined : Math.max(1, Math.ceil(total / limit!));
   const next = pages == null ? hasMore : page < pages;
   if (page <= 1 && !next) return null;
   function step(direction: -1 | 1, edge = false) {
+    const custom = edge ? undefined : direction < 0 ? previousText : nextText;
     const text = edge ? (direction < 0 ? 'First' : 'Last') : (direction < 0 ? 'Previous' : 'Next');
     const destination = edge ? (direction < 0 ? 1 : pages!) : page + direction;
-    const name = text + ' ' + (edges && pages != null ? 'page' : label);
+    const name = custom ?? text + ' ' + (edges && pages != null ? 'page' : label);
     const disabled = busy || (direction < 0 ? page <= 1 : !next);
     return <button type="button" className={buttonClassName} disabled={disabled}
       aria-label={compact ? name : undefined} title={compact ? name : undefined} onClick={() => change(destination)}>
@@ -29,7 +33,7 @@ export function Pager({page, total, limit, hasMore, label, change, busy, compact
         strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
         <path d={direction < 0 ? 'M15 18l-6-6 6-6' : 'M9 18l6-6-6-6'} />
         {edge && <path d={direction < 0 ? 'M5 6v12' : 'M19 6v12'} />}
-      </svg> : text}
+      </svg> : custom ?? text}
     </button>;
   }
   return <nav aria-label={label + ' pages'} aria-busy={busy}

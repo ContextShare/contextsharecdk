@@ -75,6 +75,8 @@ export function Overview({ page, change, total, rows }: {
   state and a caption. Supply keyed rows for custom cells and links.
 - `Pager` uses one-based page numbers. Pass either `limit` and `total` or
   `hasMore` for unknown totals. Set `compact={false}` for text buttons.
+  Set `previousText` and `nextText` to supply complete names such as
+  “Newer” and “Older” for both text and icon buttons.
   Use `edges` with counted pages to add first and last controls.
 - `Widget` mounts its children on expansion and unmounts on collapse.
   Define `lazyComponent` at module scope to defer the import until first
