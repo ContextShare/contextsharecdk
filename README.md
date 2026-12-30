@@ -225,11 +225,16 @@ only with a message safe for the viewer. Other exceptions remain private.
 
 Import `useVisibleRead` from `@cdk/visible-read`. Pass a key for the resource
 and page, a loader accepting an abort signal, and optional `timeoutMs` or
-`refreshOnFocus`. Keep secrets out of the key. Return `{ data, current }`
-after checking the response and its scope. The `current()` callback must
-verify that the original reader still has the same identity. Each panel
-owns its authentication policy and messages. The hook cancels hidden or
-superseded reads and exposes `data`, `loading`, `failed` and `refresh`.
+`refreshOnFocus`. The key can be a string or a memoized object, which is
+compared by identity. Keep secrets out of the key. Pass `null` to disable a
+panel and release its data, listeners, requests and timers. While disabled,
+`loading` and `failed` are false and `refresh()` does nothing.
+Return `{ data, current }` after checking the response and its scope.
+The `current()` callback must verify that the original reader still has
+the same identity. Each panel owns its authentication policy and messages.
+The hook cancels hidden or superseded reads and exposes `data`, `loading`,
+`failed` and `refresh`. Restoring the page reloads the current scope.
+The initial `pageshow` event preserves a read started at mount.
 
 ## Verify changes
 
