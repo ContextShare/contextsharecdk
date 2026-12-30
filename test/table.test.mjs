@@ -23,6 +23,12 @@ function key(view,value) {
   return prevented;
 }
 
+function mockGlobal(t,name,value) {
+  const original = Object.getOwnPropertyDescriptor(globalThis,name);
+  Object.defineProperty(globalThis,name,{configurable:true,value});
+  t.after(()=>{if(original)Object.defineProperty(globalThis,name,original);else delete globalThis[name];});
+}
+
 test('sortable headers and named vertical separators stay independent, with responsive and fixed opt-outs', () => {
   const html = renderToStaticMarkup(example({resizeAt:'xl'}));
   assert.match(html,/aria-sort="descending"><button type="button">Sort<\/button><span role="separator"/);
@@ -72,11 +78,9 @@ test('arrow and pointer changes clamp to limits, reset one column, and retain wi
 
 test('saved widths stay scoped, exclude invalid values, and degrade gracefully without storage', t => {
   const store = new Map([['one','{"input":144,"hidden":99,"fixed":140,"title":-1}'],['two','not JSON']]);
-  const original = Object.getOwnPropertyDescriptor(globalThis,'localStorage');
-  Object.defineProperty(globalThis,'localStorage',{configurable:true,value:{
+  mockGlobal(t,'localStorage',{
     getItem:key=>store.get(key),setItem:(key,value)=>store.set(key,value),
-  }});
-  t.after(()=>{if(original)Object.defineProperty(globalThis,'localStorage',original);else delete globalThis.localStorage;});
+  });
   let view;
   act(()=>{view=create(example({storageKey:'one'}));});
   assert.equal(width(view),144);
@@ -90,5 +94,59 @@ test('saved widths stay scoped, exclude invalid values, and degrade gracefully w
   act(()=>view.update(example({storageKey:'blocked'})));
   key(view,'ArrowRight');
   assert.equal(width(view),112);
+  act(()=>view.unmount());
+});
+
+test('ultrawide columns share one measured limit for keyboard, pointer, storage and reset', t => {
+  const store = new Map([['wide','{"input":1600,"title":4801}']]);
+  mockGlobal(t,'localStorage',{getItem:key=>store.get(key),setItem:(key,value)=>store.set(key,value)});
+  let view, measure;
+  mockGlobal(t,'ResizeObserver',class {
+    constructor(callback) { measure=callback; }
+    observe() {}
+    disconnect() {}
+  });
+  const viewport = width => act(()=>measure([{contentRect:{width}}]));
+  const mount = () => {
+    act(()=>{view=create(example({storageKey:'wide'}),{createNodeMock:()=>({})});});
+    viewport(2594); // 2400 available after the two other natural widths.
+  };
+  const title = () => view.root.findByProps({'aria-label':'Resize Session column'}).props;
+  const press = key => act(()=>title().onKeyDown({key,preventDefault(){}}));
+  const drag = delta => {
+    const down = {clientX:100,pointerId:1,button:0,isPrimary:true,
+      currentTarget:{setPointerCapture(){},hasPointerCapture:()=>true}};
+    act(()=>title().onPointerDown(down));
+    act(()=>title().onPointerMove({...down,clientX:100+delta}));
+    act(()=>title().onLostPointerCapture());
+  };
+  mount();
+  assert.equal(width(view),1600);
+  assert.equal(title()['aria-valuenow'],2400);
+  assert.equal(title()['aria-valuemax'],4800);
+  press('ArrowRight');
+  assert.equal(title()['aria-valuenow'],2408);
+  press('ArrowLeft');
+  assert.equal(title()['aria-valuenow'],2400);
+  drag(32);
+  assert.equal(title()['aria-valuetext'],'2432 pixels');
+  act(()=>view.unmount());
+  mount();
+  assert.equal(title()['aria-valuenow'],2432);
+  viewport(1194);
+  assert.equal(title()['aria-valuenow'],1000);
+  assert.equal(JSON.parse(store.get('wide')).title,2432);
+  viewport(2594);
+  assert.equal(title()['aria-valuenow'],2432);
+  drag(10000);
+  press('ArrowRight');
+  assert.equal(title()['aria-valuenow'],4800);
+  assert.equal(title()['aria-valuemax'],4800);
+  press('Home');
+  assert.equal(title()['aria-valuenow'],2400);
+  assert.deepEqual(JSON.parse(store.get('wide')),{input:1600});
+  press('ArrowLeft');
+  act(()=>title().onDoubleClick());
+  assert.equal(title()['aria-valuenow'],2400);
   act(()=>view.unmount());
 });

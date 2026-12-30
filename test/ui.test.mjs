@@ -64,6 +64,23 @@ test('unknown totals support closing pages and pending requests', () => {
   assert.ok(view.root.findAllByType('button').every(b=>b.props.disabled));
 });
 
+test('directional text preserves cursor navigation and the names of counted edge actions', () => {
+  const calls = [];
+  const names = {previousText:'Newer',nextText:'Older'};
+  const props = {label:'Rule timeline',page:2,change:page=>calls.push(page)};
+  const view = create(h(Pager,{...props,...names,compact:false,hasMore:true}));
+  const buttons = () => view.root.findAllByType('button');
+  assert.equal(view.root.findByType('nav').props['aria-label'],'Rule timeline pages');
+  assert.deepEqual(buttons().map(b=>b.children[0]),['Newer','Older']);
+  for (const action of buttons()) action.props.onClick();
+  assert.deepEqual(calls,[1,3]);
+  view.update(h(Pager,{...props,...names,total:9,limit:3,edges:true}));
+  assert.deepEqual(buttons().map(b=>b.props['aria-label']),['First page','Newer','Older','Last page']);
+  view.update(h(Pager,{...props,hasMore:true,compact:false,nextText:'More sessions',busy:true}));
+  assert.deepEqual(buttons().map(b=>b.children[0]),['Previous','More sessions']);
+  assert.ok(buttons().every(b=>b.props.disabled));
+});
+
 function toggle(view, open, nested=false) {
   const currentTarget = {open};
   return act(async () => view.root.findByType('details').props.onToggle({
