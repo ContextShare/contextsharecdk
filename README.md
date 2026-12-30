@@ -95,7 +95,16 @@ export function Overview({ page, change, total, rows }: {
   Hosts supply their theme. No account state, global CSS or API client is
   included.
 
-## Resizable tables
+## Sorting and resizing tables
+
+Use `sortControls` from `@cdk/sort` for server-sorted lists. Supply the
+available labels, current value and a change handler. Spread
+`sorting.column(key, label, help)` into the corresponding table column and
+render `sorting.select(label)` for small screens. A fixed ranking shows
+the active header with its direction. For reversible ordering, pass
+`order` and render `sorting.direction()`. Set `ascending` for fields such
+as a name. Reset the result page in the handler and pass `busy` while
+waiting for the server. Resizing and opening help leave the order alone.
 
 `Table` and `BulkTable` support column resizing by default. Drag a desktop
 header separator or focus it and use the left and right arrow keys for
