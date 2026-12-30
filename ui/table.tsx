@@ -36,16 +36,17 @@ export type TableProps = {
 
 export type ColumnTrack = { key: string; min: number; initial: number; resizable?: boolean };
 type Widths = Record<string, number>;
-const limit = 1600;
+const defaultLimit = 1600;
 
 function readWidths(key?: string): Widths {
   if (!key) return {};
   try {
     const saved = JSON.parse(localStorage.getItem(key) ?? '{}');
     if (!saved || typeof saved !== 'object' || Array.isArray(saved)) return {};
-    // Keep valid settings for columns temporarily hidden by paging or a filter.
+    // The active layout checks bounds once measured. Keep preferences for
+    // wider displays and for columns currently hidden by paging or a filter.
     return Object.fromEntries(Object.entries(saved).filter(([, value]) =>
-      typeof value === 'number' && Number.isInteger(value) && value > 0 && value <= limit)) as Widths;
+      typeof value === 'number' && Number.isSafeInteger(value) && value > 0)) as Widths;
   } catch { return {}; }
 }
 
@@ -77,11 +78,15 @@ export function useColumnWidths(storageKey: string | undefined, columns: readonl
   // silently shrink its neighbor. Only the first flexible track fills space.
   const fluid = columns.findIndex(column => column.resizable !== false);
   const remaining = available - spacing - columns.reduce((sum, col, i) => sum + (i === fluid ? 0 : col.initial), 0);
-  const adjusted = (column: ColumnTrack) => column.resizable !== false && Object.hasOwn(custom, column.key)
-    && custom[column.key] >= column.min;
-  const widths = columns.map((column, i) => adjusted(column) ? custom[column.key] :
+  const natural = columns.map((column, i) =>
     Math.max(column.min, i === fluid && available ? remaining : column.initial));
-  function resize({ key, min }: ColumnTrack, width?: number) {
+  // A wide column must be able to grow from its reset width. Deriving the
+  // bound from that width keeps it stable throughout a drag or a key repeat.
+  const limits = natural.map(width => Math.max(defaultLimit, Math.ceil(width * 2)));
+  const adjusted = (column: ColumnTrack, i: number) => column.resizable !== false && Object.hasOwn(custom, column.key)
+    && custom[column.key] >= column.min && custom[column.key] <= limits[i];
+  const widths = columns.map((column, i) => adjusted(column, i) ? custom[column.key] : natural[i]);
+  function resize({ key, min }: ColumnTrack, limit: number, width?: number) {
     setSaved(previous => {
       const next: Widths = previous.key === storageKey ? { ...previous.widths } : {};
       if (width === undefined) delete next[key];
@@ -92,19 +97,19 @@ export function useColumnWidths(storageKey: string | undefined, columns: readonl
   function handle(index: number, label: string, position = 'right-0', display = 'flex') {
     const column = columns[index];
     if (column.resizable === false) return null;
-    return <ResizeHandle label={label} min={column.min} width={widths[index]} position={position + ' ' + display}
-      resize={width => resize(column, width)} />;
+    return <ResizeHandle label={label} min={column.min} max={limits[index]} width={widths[index]} position={position + ' ' + display}
+      resize={width => resize(column, limits[index], width)} />;
   }
   return { container, widths, total: widths.reduce((sum, width) => sum + width, spacing), handle,
     resized: columns.some(adjusted) };
 }
 
-function ResizeHandle({ label, width, min, resize, position }: {
-  label: string; width: number; min: number; resize: (width?: number) => void; position: string;
+function ResizeHandle({ label, width, min, max, resize, position }: {
+  label: string; width: number; min: number; max: number; resize: (width?: number) => void; position: string;
 }) {
   const drag = useRef<{ x: number; width: number } | null>(null);
   return <span role="separator" aria-label={`Resize ${label} column`} aria-orientation="vertical"
-    aria-valuemin={min} aria-valuemax={Math.max(limit, width)} aria-valuenow={width} aria-valuetext={`${width} pixels`}
+    aria-valuemin={min} aria-valuemax={max} aria-valuenow={width} aria-valuetext={`${width} pixels`}
     tabIndex={0} title={`Resize ${label} (${width} px). Double-click or press Home to reset.`}
     className={`absolute inset-y-0 ${position} w-3 touch-none select-none cursor-col-resize items-center justify-center text-slate-300 after:h-4 after:w-px after:bg-current hover:text-sky-500 focus-visible:text-sky-500 active:text-sky-500 dark:text-slate-600 dark:hover:text-sky-400 dark:focus-visible:text-sky-400`}
     onPointerDown={event => {
