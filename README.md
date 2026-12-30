@@ -75,6 +75,7 @@ export function Overview({ page, change, total, rows }: {
   state and a caption. Supply keyed rows for custom cells and links.
 - `Pager` uses one-based page numbers. Pass either `limit` and `total` or
   `hasMore` for unknown totals. Set `compact={false}` for text buttons.
+  Use `edges` with counted pages to add first and last controls.
 - `Widget` mounts its children on expansion and unmounts on collapse.
   Define `lazyComponent` at module scope to defer the import until first
   mount, reuse the code and retry a failed load. Keep authorization,
@@ -82,6 +83,31 @@ export function Overview({ page, change, total, rows }: {
 - `styles` includes surfaces, controls, focus rings and light/dark colors.
   Hosts supply their theme. No account state, global CSS or API client is
   included.
+
+## Resizable tables
+
+`Table` and `BulkTable` support column resizing by default. Drag a desktop
+header separator or focus it and use the left and right arrow keys for
+8-pixel steps. Double-click or press Home to reset that column. Sorting,
+selection and help buttons remain separate. The selection checkbox in
+`BulkTable` has a fixed width.
+
+Leave column sizes unset to preserve the browser’s natural layout. To
+set widths, supply `initial` and `min` in pixels. The first flexible column
+fills available space. Give a JSX header a short `label` for its separator.
+Pass `resizable={false}` to the table or set `resizable: false` on a column
+to disable resizing. Use `resizeAt="xl"` if the desktop header starts at
+that breakpoint instead of the default `lg`. Narrow screens keep the
+original layout. Use `scrollContainer="parent"` on a table inside an
+existing scrolling region to keep the header sticky.
+
+Supply a stable `storageKey` to persist widths by column key in local storage.
+Without that prop, or when storage is blocked, changes stay in memory.
+For related grids that share widths, call `useColumnWidths(storageKey,
+columns, spacing)` once. Pass the returned `container` ref to the outer
+element, render tracks from `widths`, use `total` for their combined width
+including spacing, and render `handle(index, label)` in each positioned
+header. The hook accepts tracks with `key`, `initial` and `min` values.
 
 ## Selection and bulk operations
 

@@ -38,6 +38,8 @@ export type BulkTableProps<T> = {
   empty?: ReactNode;
   className?: string;
   wrapperClassName?: string;
+  storageKey?: string;
+  resizable?: boolean;
 };
 
 function Checkbox({label, checked, mixed = false, disabled, toggle}: {
@@ -56,7 +58,7 @@ type Review<T> = {id: string; label: string; rows: readonly T[]};
 /** Selection is local to one mounted list. Give different scopes different React keys. */
 export function BulkTable<T>({label, rows, rowId, rowLabel, selectable, columns, renderCells,
   operations, pageSize = 20, busy = false, empty = 'No matching rows.', className,
-  wrapperClassName = 'max-h-80'}: BulkTableProps<T>) {
+  wrapperClassName = 'max-h-80', storageKey, resizable}: BulkTableProps<T>) {
   const [page, setPage] = useState(1);
   const [selection, setSelection] = useState<ReadonlySet<string>>(new Set());
   const [pending, setPending] = useState('');
@@ -175,8 +177,9 @@ export function BulkTable<T>({label, rows, rowId, rowLabel, selectable, columns,
     <div ref={region} role="region" tabIndex={0} aria-label={label + ' rows'}
       className={'max-w-full overflow-auto rounded-lg border ' + divider + focus + ' ' + wrapperClassName}>
       <Table label={label} busy={busy || !!pending} className={className}
+        storageKey={storageKey} resizable={resizable} scrollContainer="parent"
         headClassName="sticky top-0 z-10 bg-slate-50 text-xs dark:bg-slate-800"
-        columns={[{key: '__selection', className: 'w-10', header:
+        columns={[{key: '__selection', className: 'w-10', resizable: false, min: 40, header:
           <Checkbox label="Select rows on this page" disabled={locked || !pageIds.length}
             checked={!!pageIds.length && checked === pageIds.length} mixed={checked > 0 && checked < pageIds.length}
             toggle={() => pick(pageIds, checked !== pageIds.length)} />}, ...columns]}>
