@@ -1,13 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import React from 'react';
+import {useEffect} from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import renderer from 'react-test-renderer';
+import {act, create, h} from './render.mjs';
 import cdk from '../dist/index.js';
 
-const { Table, Pager, Widget, lazyComponent, formatBytes } = cdk;
-const { createElement: h } = React;
-const { act, create } = renderer;
+const { Table, Pager, cursorPages, Widget, lazyComponent, formatBytes } = cdk;
 
 test('byte labels use binary boundaries and the requested display precision', () => {
   assert.equal(formatBytes(0), (0).toLocaleString() + ' B');
@@ -74,6 +72,25 @@ test('unknown totals support closing pages and pending requests', () => {
   assert.ok(view.root.findAllByType('button').every(b=>b.props.disabled));
 });
 
+test('cursor navigation stops on a repeated notification cursor and keeps the way back', () => {
+  let cursors = [];
+  const page = next => h(Pager, {label:'Inbox',compact:false,previousText:'Newer',nextText:'Older',
+    ...cursorPages(cursors,next,values=>{cursors=values;})});
+  const token = 'event/12?at=14+05';
+  const view = create(page(token));
+  const buttons = () => view.root.findAllByType('button');
+  buttons()[1].props.onClick();
+  assert.deepEqual(cursors,[token]);
+  view.update(page(token));
+  assert.equal(view.root.findByType('nav').props['aria-label'],'Inbox pages');
+  assert.deepEqual(view.root.findByProps({'aria-live':'polite'}).children,['Page ','2']);
+  assert.equal(buttons()[1].props.disabled,true);
+  buttons()[0].props.onClick();
+  assert.deepEqual(cursors,[]);
+  view.update(page(null));
+  assert.equal(view.toJSON(),null);
+});
+
 test('directional text preserves cursor navigation and the names of counted edge actions', () => {
   const calls = [];
   const names = {previousText:'Newer',nextText:'Older'};
@@ -101,7 +118,7 @@ function toggle(view, open, nested=false) {
 test('collapsed and nested disclosures stay quiet and only code is shared on reopen', async () => {
   let loaded=0, mounted=0;
   function Panel({id}) {
-    React.useEffect(()=>{mounted++;return ()=>{mounted--;};},[]);
+    useEffect(()=>{mounted++;return ()=>{mounted--;};},[]);
     return h('span',null,id);
   }
   const Lazy = lazyComponent('details',async()=>{loaded++;return Panel;});

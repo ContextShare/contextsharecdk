@@ -1,13 +1,10 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import React from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
-import renderer from 'react-test-renderer';
+import {act, create, h, button, buttons, press, json as text} from './render.mjs';
 import cdk from '../dist/index.js';
 
-const {BulkTable} = cdk;
-const {createElement:h} = React;
-const {act,create} = renderer;
+const {BulkTable,SelectionCheckbox} = cdk;
 const rows = ['a','b','c','d'].map(id => ({id}));
 const basic = {id:'copy', label:'Copy', run:() => ({keepSelection:true, message:'Copied.'})};
 const props = {label:'Notes',rows,rowId:row=>row.id,rowLabel:row=>'note '+row.id,
@@ -19,13 +16,9 @@ function render(extra = {}, options) {
   return view;
 }
 function update(view,extra) {act(()=>view.update(h(BulkTable,{...props,...extra})));}
-const buttons = view=>view.root.findAllByType('button');
-const button = (view,name)=>buttons(view).find(b=>b.props['aria-label']===name || b.children.join('')===name);
-const press = (view,name)=>act(async()=>button(view,name).props.onClick());
 const inputs = view=>view.root.findAllByType('input');
 const check = (view,index=0)=>act(()=>inputs(view)[index].props.onChange());
 const checked = view=>inputs(view).slice(1).map(c=>c.props.checked);
-const text = view=>JSON.stringify(view.toJSON());
 
 test('row controls, table header, empty state and pager are accessible',()=>{
   const many=Array.from({length:280},(_,i)=>({id:String(i)}));
@@ -42,6 +35,19 @@ test('row controls, table header, empty state and pager are accessible',()=>{
   assert.equal(button(view,'Copy').props.disabled,true);
   assert.equal(view.root.findByType('td').props.colSpan,2);
   assert.match(text(view),/No notes\./);
+});
+
+test('a visible selection label stays mixed while a transcript change is pending',()=>{
+  const input = {};
+  const options = {label:'Select all',showLabel:true,checked:false,mixed:true,disabled:true,toggle:()=>{}};
+  const view = create(h(SelectionCheckbox,options), {createNodeMock:()=>input});
+  assert.equal(view.root.findByType('label').children.at(-1),'Select all');
+  assert.equal(input.indeterminate,true);
+  assert.equal(inputs(view)[0].props['aria-checked'],'mixed');
+  assert.equal(inputs(view)[0].props.disabled,true);
+  view.update(h(SelectionCheckbox,{...options,checked:true,mixed:false,disabled:false}));
+  assert.equal(input.indeterminate,false);
+  assert.equal(inputs(view)[0].props.checked,true);
 });
 
 test('partial page header is mixed and page selection preserves other pages',async()=>{

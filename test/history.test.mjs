@@ -1,25 +1,14 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import React from 'react';
-import renderer from 'react-test-renderer';
+import {act, h, button, buttons, press, json, mount} from './render.mjs';
 import cdk from '../dist/index.js';
 import revisions from '../dist/revisions.js';
 
-const {act,create}=renderer;
-const {createElement:h}=React;
 const {VersionHistory, HistoryConflictError, pageHistory}=cdk;
 const props = {title:'History',historyKey:'file-a',getId:item=>item.id,
   summary:item=>item.id,preview:item=>h('pre',null,item.text),isCurrent:item=>item.id==='2',
   loadPage:async()=>({items:[{id:'2',text:'New'},{id:'1',text:'Old'}],next:null})};
-async function render(changes={}) {
-  let view;
-  await act(async()=>{view=create(h(VersionHistory,{...props,...changes}));});
-  return view;
-}
-const json = view=>JSON.stringify(view.toJSON());
-const buttons=view=>view.root.findAllByType('button');
-const button=(view,name)=>buttons(view).find(b=>b.children.join('')===name);
-const press=async(view,name)=>act(async()=>button(view,name).props.onClick());
+const render = changes => mount(h(VersionHistory, {...props, ...changes}));
 const toggle=async(view,n,open=true)=>act(async()=>{
   const currentTarget={open};
   view.root.findAllByType('details')[n].props.onToggle({currentTarget,target:currentTarget});

@@ -1,11 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { getEventListeners } from 'node:events';
-import { createElement as h } from 'react';
-import renderer from 'react-test-renderer';
+import {act, create, h} from './render.mjs';
 import cdk from '../dist/index.js';
-
-const { act, create } = renderer;
 
 function panel(t, { hidden = false, scope = 'a/1', ...options } = {}) {
   const reads = [], renders = [], timers = new Map();

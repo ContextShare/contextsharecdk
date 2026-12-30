@@ -1,13 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import renderer from 'react-test-renderer';
+import {act, create, h} from './render.mjs';
 import cdk from '../dist/index.js';
 
 const { Table } = cdk;
-const { createElement:h } = React;
-const { act, create } = renderer;
 const columns = [
   {key:'title',header:'Session',min:100,initial:240},
   {key:'input',header:h('button',{type:'button'},'Sort'),label:'Input tokens',sort:'descending',min:96,initial:104},

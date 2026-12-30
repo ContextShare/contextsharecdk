@@ -1,11 +1,8 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import React from 'react';
-import renderer from 'react-test-renderer';
+import {act, h, button, press, json, mount} from './render.mjs';
 import cdk from '../dist/index.js';
 
-const {act,create}=renderer;
-const {createElement:h}=React;
 const {HistoryPopup,HistoryConflictError,pageHistory}=cdk;
 const items=Array.from({length:5},(_,n)=>({
   id:String(5-n), text:'Content '+(5-n), time:'2026-12-'+(29-n)+'T04:00:00Z',
@@ -13,23 +10,12 @@ const items=Array.from({length:5},(_,n)=>({
 const props={title:'Revision history',triggerLabel:'History for checkout',historyKey:'checkout/5',
   getId:item=>item.id, dateTime:item=>item.time, summary:item=>'Revision '+item.id, isCurrent:item=>item.id==='5',
   preview:item=>h('pre',null,item.text),loadPage:async cursor=>pageHistory(items,cursor,2)};
-const json=view=>JSON.stringify(view.toJSON());
-const button=(view,name)=>view.root.findAllByType('button').find(b=>b.props['aria-label']===name || b.children.join('')===name);
-const press=async(view,name)=>act(async()=>{
-  const b=button(view,name);
-  assert.ok(b && !b.props.disabled,'enabled '+name);
-  b.props.onClick();
-});
 const scroll=async(view,n)=>act(async()=>{
   view.root.findByProps({'aria-label':'Versions, newest first'}).props.onScroll({
     currentTarget:{scrollTop:n*100,getBoundingClientRect:()=>({height:100})},
   });
 });
-async function setup(changes={}) {
-  let view;
-  await act(async()=>{view=create(h(HistoryPopup,{...props,...changes}));});
-  return view;
-}
+const setup = (changes, options) => mount(h(HistoryPopup, {...props, ...changes}), options);
 
 test('disable the trigger while the item is inaccessible and bound the mounted sheets',async()=>{
   const blocked=await setup({disabled:true});
@@ -87,11 +73,72 @@ test('scroll and buttons traverse newer and older pages with a hover timestamp',
   await act(async()=>view.unmount());
 });
 
+test('the overlay keeps a focused timestamp through pointer changes and failed previews',async()=>{
+  const view=await setup({loadPage:async()=>({items,next:null}),loadRevision:async()=>{throw Error();}});
+  await press(view,props.triggerLabel);
+  const dialog=view.root.findByType('dialog');
+  const footer=dialog.findByType('footer');
+  assert.equal(footer.parent,dialog);
+  const time=()=>footer.findByType('time').props.dateTime;
+  assert.ok(button(view,'Retry revision'));
+  assert.equal(time(),items[0].time);
+  const marks=dialog.findAllByType('button').filter(b=>b.props['aria-label']?.startsWith('Show version '));
+  await act(async()=>marks[3].props.onMouseEnter());
+  await act(async()=>marks[1].props.onFocus());
+  assert.equal(time(),items[1].time);
+  await act(async()=>marks[2].props.onMouseEnter());
+  assert.equal(time(),items[2].time);
+  await act(async()=>marks[2].props.onMouseLeave());
+  assert.equal(time(),items[1].time);
+  await act(async()=>marks[1].props.onBlur());
+  assert.equal(time(),items[0].time);
+  assert.equal(button(view,'Apply'),undefined);
+  await act(async()=>view.unmount());
+});
+
+test('short screens keep the selected mark and keyboard paging preserves the scroll position on resize',async()=>{
+  let height=224,resize;
+  const win={
+    ResizeObserver:class {
+      constructor(callback) { resize=callback; }
+      observe() {}
+      disconnect() {}
+    },
+    getComputedStyle:()=>({fontSize:'16px'}),
+  };
+  const deck={ownerDocument:{defaultView:win},getBoundingClientRect:()=>({height}),
+    addEventListener(){},removeEventListener(){}};
+  const view=await setup({}, {createNodeMock:el=>el.props['aria-label']==='Versions, newest first'?deck:null});
+  await press(view,props.triggerLabel);
+  await act(async()=>resize());
+  const dialog=view.root.findByType('dialog');
+  const marks=()=>dialog.findAllByType('button').filter(b=>b.props['aria-label']?.startsWith('Show version '));
+  const key=async key=>act(async()=>dialog.props.onKeyDown({target:deck,key,preventDefault(){},stopPropagation(){}}));
+  await key('ArrowDown');
+  await key('PageDown');
+  await key('ArrowDown');
+  assert.equal(marks().length,3);
+  assert.ok(marks().at(-1).props['aria-current']);
+  assert.equal(deck.scrollTop,3*height);
+  assert.match(json(view),/Content 2/);
+  height=640;
+  await act(async()=>resize());
+  assert.equal(marks().length,4);
+  assert.equal(deck.scrollTop,3*height);
+  await key('PageUp');
+  await key('ArrowUp');
+  assert.equal(deck.scrollTop,height);
+  assert.match(json(view),/Content 4/);
+  await act(async()=>view.unmount());
+});
+
 test('detail reads cancel on scroll and a new identity unmounts the selected item',async()=>{
   const reads=[];
   const view=await setup({loadRevision:(item,signal)=>new Promise(done=>reads.push({item,signal,done}))});
   await press(view,props.triggerLabel);
+  assert.equal(view.root.findByType('time').props.dateTime,items[0].time);
   await press(view,'Older version');
+  assert.equal(view.root.findByType('time').props.dateTime,items[1].time);
   assert.equal(reads.length,2);
   assert.ok(reads[0].signal.aborted);
   await act(async()=>{reads[0].done({text:'stale'});reads[1].done({text:'reviewed'});});

@@ -1,11 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import React from 'react';
-import renderer from 'react-test-renderer';
+import {act, create, h} from './render.mjs';
 import cdk from '../dist/index.js';
-
-const { act, create } = renderer;
-const { createElement: h } = React;
 
 test('help shares one accessible preview across inline and portal triggers, with independent mode actions', t => {
   const win = Object.assign(new EventTarget(), {innerHeight: 300, clearTimeout, setTimeout});
