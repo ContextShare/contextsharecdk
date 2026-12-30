@@ -4,6 +4,7 @@ export { BulkTable, type BulkTableProps, type BulkOperation, type BulkResult } f
 export { Pager, type PagerProps } from './pager';
 export { Widget, lazyComponent } from './lazy';
 export { HelpTip, type HelpTipProps } from './help';
+export { formatBytes } from './format';
 export * as styles from './styles';
 export { VersionHistory, HistoryConflictError, pageHistory, type HistoryPage, type VersionHistoryProps } from './history';
 export { HistoryButton, HistoryDialog, HistoryPopup, type HistoryDialogProps, type HistoryPopupProps } from './history';

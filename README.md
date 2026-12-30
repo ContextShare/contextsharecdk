@@ -81,6 +81,9 @@ export function Overview({ page, change, total, rows }: {
 - `HelpTip` opens on hover or focus. Tap to pin it, tap again to dismiss
   it, or press Escape. Use the arrow or page keys to scroll a long tip.
   Pass a portal renderer when help must sit outside selectable content.
+- `formatBytes(bytes, maximumFractionDigits = 1)` from `@cdk/format` shows
+  a localized binary size from B through PiB. Handle missing values in
+  the caller and keep the original count for comparisons and exports.
 - `Widget` mounts its children on expansion and unmounts on collapse.
   Define `lazyComponent` at module scope to defer the import until first
   mount, reuse the code and retry a failed load. Keep authorization,
