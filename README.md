@@ -78,6 +78,9 @@ export function Overview({ page, change, total, rows }: {
   Set `previousText` and `nextText` to supply complete names such as
   “Newer” and “Older” for both text and icon buttons.
   Use `edges` with counted pages to add first and last controls.
+  For a cursor API, spread `cursorPages(cursors, next, setCursors)` into
+  `Pager`. Start with an empty array and reset it on a scope change.
+  Repeated opaque cursors and offsets that do not advance stop paging.
 - `HelpTip` opens on hover or focus. Tap to pin it, tap again to dismiss
   it, or press Escape. Use the arrow or page keys to scroll a long tip.
   Pass a portal renderer when help must sit outside selectable content.
@@ -124,6 +127,10 @@ The header checkbox toggles selectable rows on the current page. **Select
 all matching rows** includes the other pages. **Clear selection** clears
 every page. Rows keep their selection by ID when sorted and lose it when
 removed or disabled. Only one page of cells mounts at a time.
+
+For a list with a different layout, use `SelectionCheckbox` from
+`@cdk/bulk-table`. Pass `mixed` for partial selection, `showLabel` to
+display the label and `disabled` while a selection change is pending.
 
 Each operation supplies a label, an optional eligibility check and a handler.
 Use `review` for actions that need a preview and confirmation. The table shows
@@ -183,7 +190,8 @@ its own authorized page reader, row summary, preview and mutation handlers.
 The lower-right backup button opens a modal with a theme-aware 50% backdrop.
 Scroll down to older versions or up to newer versions. The arrows, timeline
 and keyboard work on the same selection. Hover or focus a timeline tick to
-preview its timestamp. The popup loads more metadata as you reach the last
+preview its timestamp at the lower left, even while a version loads.
+The popup loads more metadata as you reach the last
 sheet and renders only the selected body. Cancel closes without a write.
 
 ```tsx

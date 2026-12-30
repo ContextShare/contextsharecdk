@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Widget } from './lazy';
-import { Pager } from './pager';
+import { cursorPages, Pager } from './pager';
 import { checkedPage, HistoryConflictError, type HistoryPage } from './revisions';
 import { button, divider, focus, panel, primary, quiet, selected } from './styles';
 
@@ -88,8 +88,7 @@ function Revisions<T,D>(props: VersionHistoryProps<T,D>) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
   const busy = useRef(false);
-  const before = cursors[cursors.length - 1] ?? null;
-  const pageNumber = cursors.length + 1;
+  const before = cursors.at(-1) ?? null;
 
   async function apply(action: Action<T,D>, value: D, item: T, confirm?: string) {
     if (props.disabled || busy.current || (confirm && !window.confirm(confirm))) return;
@@ -124,16 +123,15 @@ function Revisions<T,D>(props: VersionHistoryProps<T,D>) {
     </div>;
   }
 
-  function change(page: number, next: string | null) {
+  function change(updated: string[]) {
     if (busy.current) return;
     setError('');
-    if (page < pageNumber) setCursors(cursors.slice(0,-1));
-    else if (next) setCursors([...cursors, next]);
+    setCursors(updated);
   }
 
   return <div className="min-w-0 space-y-2 text-sm [overflow-wrap:anywhere]">
     {error && <p role="alert" className="text-amber-800 dark:text-amber-200">{error}</p>}
-    <ReadHistory key={pageNumber} name="history"
+    <ReadHistory key={cursors.length} name="history"
       load={async signal => checkedPage(await props.loadPage(before, signal), props.getId, cursors)}>
       {page => <>
         {!page.items.length && <p className={quiet}>{props.empty ?? 'No versions recorded.'}</p>}
@@ -146,8 +144,7 @@ function Revisions<T,D>(props: VersionHistoryProps<T,D>) {
             </ReadHistory> : inspect(item, current, item as unknown as D)}
           </Revision>;
         })}
-        <Pager label={props.title} page={pageNumber} hasMore={page.next !== null} compact={false}
-          busy={pending} change={n => change(n, page.next)} />
+        <Pager label={props.title} compact={false} busy={pending} {...cursorPages(cursors, page.next, change)} />
       </>}
     </ReadHistory>
   </div>;
@@ -219,7 +216,9 @@ function HistoryWindow<T,D>(props:HistoryDialogProps<T,D>) {
   const locked=pending || confirming;
   const [stream,setStream]=useState<Stream<T>>();
   const [index,setIndex]=useState(0);
-  const [hover,setHover]=useState<string>();
+  const [markCount,setMarkCount]=useState(9);
+  const [hovered,setHovered]=useState<number>();
+  const [focused,setFocused]=useState<number>();
   const [error,setError]=useState('');
   const items=stream?.items ?? [];
   const hasMore=!stream || stream.next!==null;
@@ -240,8 +239,16 @@ function HistoryWindow<T,D>(props:HistoryDialogProps<T,D>) {
 
   useEffect(()=>{
     const node=deck.current;
-    if (!node || typeof ResizeObserver==='undefined') return;
-    const observer=new ResizeObserver(()=>{node.scrollTop=active.current*node.getBoundingClientRect().height;});
+    const win=node?.ownerDocument.defaultView;
+    if (!node || !win?.ResizeObserver) return;
+    const observer=new win.ResizeObserver(()=>{
+      const height=node.getBoundingClientRect().height;
+      node.scrollTop=active.current*height;
+      // Leave room for both arrows and a two-line position counter. Show
+      // fewer marks on short screens instead of shrinking the touch targets.
+      const rem=parseFloat(win.getComputedStyle(node.ownerDocument.documentElement).fontSize);
+      setMarkCount(Math.max(1,Math.min(9,Math.floor((height/rem-8)/2))));
+    });
     observer.observe(node);
     return ()=>observer.disconnect();
   },[]);
@@ -286,7 +293,8 @@ function HistoryWindow<T,D>(props:HistoryDialogProps<T,D>) {
     active.current=position;
     move.current=scroll;
     setIndex(position);
-    setHover(undefined);
+    setHovered(undefined);
+    setFocused(undefined);
     setError('');
   }
 
@@ -331,12 +339,10 @@ function HistoryWindow<T,D>(props:HistoryDialogProps<T,D>) {
     const {onEdit,onRestore}=props;
     const restore=onRestore && !current && (props.canRestore?.(value,item) ?? true);
     const edit=onEdit && (props.canEdit?.(value,item) ?? true);
-    const time=hover ?? props.dateTime(item);
     return <>
       <div className="min-h-0 flex-1 overflow-auto px-3 py-2 sm:px-5" tabIndex={0} aria-label="Version preview"
         role="region">{props.preview(value,item)}</div>
-      <footer className={'max-h-[60%] shrink-0 space-y-1 overflow-y-auto border-t px-3 py-2 sm:px-5 '+divider}>
-        <time dateTime={time} className={'block text-xs tabular-nums '+quiet}>{timestamp(time)}</time>
+      {(error || restore || edit) && <div className={'max-h-[60%] shrink-0 space-y-1 overflow-y-auto border-t px-3 py-2 sm:px-5 '+divider}>
         {error && <p role="alert" className="text-amber-800 dark:text-amber-200">{error}</p>}
         {confirming && restore ? <div role="group" aria-labelledby={confirmId} className="space-y-2" aria-busy={pending}>
           <p id={confirmId} role="alert" className="font-medium">{props.confirmRestore}</p>
@@ -348,13 +354,13 @@ function HistoryWindow<T,D>(props:HistoryDialogProps<T,D>) {
         </div> : (restore || edit) && <div className="flex flex-wrap items-center gap-2" aria-busy={pending}>
           {restore && <button type="button" className={primary} disabled={pending || props.disabled} ref={applyButton}
             aria-label={props.restoreLabel?.(item)} onClick={()=>{
-              if (props.confirmRestore) {setError('');setHover(undefined);setConfirming(true);}
+              if (props.confirmRestore) {setError('');setConfirming(true);}
               else void apply('apply',onRestore,value,item);
             }}>Apply</button>}
           {edit && <button type="button" className={button} disabled={pending || props.disabled}
             onClick={()=>void apply('edit',onEdit,value,item)}>{props.editLabel?.(item) ?? 'Edit as new version'}</button>}
         </div>}
-      </footer>
+      </div>}
     </>;
   }
 
@@ -389,9 +395,12 @@ function HistoryWindow<T,D>(props:HistoryDialogProps<T,D>) {
     </button>;
   }
 
-  const first=Math.max(0,Math.min(index-4,items.length-9));
+  const first=Math.max(0,Math.min(index-Math.floor(markCount/2),items.length-markCount));
+  const mark=hovered ?? focused;
+  const position=!locked && mark!==undefined && mark>=first && mark<first+markCount ? mark : index;
+  const time=position<items.length ? props.dateTime(items[position]) : undefined;
   return <dialog ref={modal} aria-labelledby={titleId}
-    className="m-auto h-[min(90dvh,52rem)] max-h-[calc(100dvh-1rem)] w-[calc(100%-1rem)] max-w-5xl overflow-hidden rounded-2xl bg-slate-50 p-2 text-sm text-slate-950 shadow-2xl backdrop:bg-slate-950/50 dark:bg-slate-950 dark:text-slate-50 dark:backdrop:bg-black/50 sm:p-5"
+    className="fixed inset-0 m-0 h-dvh max-h-none w-full max-w-none flex-col gap-1 overflow-hidden overscroll-contain bg-transparent p-2 text-sm text-slate-950 backdrop:bg-slate-950/50 open:flex dark:text-slate-50 dark:backdrop:bg-black/50"
     onCancel={event=>{event.preventDefault(); if (confirming) keepReviewing(); else if (!busy.current) props.onClose('cancel');}}
     onKeyDown={event=>{
       event.stopPropagation();
@@ -399,9 +408,15 @@ function HistoryWindow<T,D>(props:HistoryDialogProps<T,D>) {
       if (event.target!==deck.current && event.target!==modal.current &&
           !(event.target instanceof HTMLButtonElement && event.target.closest('nav'))) return;
       const step=event.key==='ArrowDown'||event.key==='PageDown'?1:event.key==='ArrowUp'||event.key==='PageUp'?-1:0;
-      if (step) {event.preventDefault(); choose(index+step);}
+      if (step) {
+        event.preventDefault();
+        // A mark may leave the visible range when paging. Keep keyboard
+        // navigation on the deck, which stays mounted across page loads.
+        if (!locked && event.target!==deck.current) deck.current?.focus({preventScroll:true});
+        choose(index+step);
+      }
     }}>
-    <div className="flex h-full min-w-0 flex-col gap-2 [overflow-wrap:anywhere]">
+    <div className="m-auto flex h-full max-h-[min(90dvh,52rem)] min-h-0 w-full max-w-5xl flex-col gap-2 overflow-hidden rounded-2xl bg-slate-50 p-2 shadow-2xl [overflow-wrap:anywhere] dark:bg-slate-950 sm:p-5">
       <header className="flex items-center justify-between gap-2">
         <h2 id={titleId} className="min-w-0 pl-1 text-base font-semibold">{props.title}</h2>
         <button type="button" className={button} disabled={pending} onClick={()=>props.onClose('cancel')}>Cancel</button>
@@ -429,15 +444,15 @@ function HistoryWindow<T,D>(props:HistoryDialogProps<T,D>) {
         </div>
         <nav aria-label="Version navigation" className="flex w-10 shrink-0 flex-col items-center justify-center gap-1">
           {step(-1)}
-          <div className="flex min-h-0 flex-col justify-center gap-1 overflow-hidden">
-            {items.slice(first,first+9).map((item,n)=>{
+          <div className="flex min-h-0 flex-col justify-center gap-1">
+            {items.slice(first,first+markCount).map((item,n)=>{
               const time=props.dateTime(item);
               const position=first+n;
               return <button key={props.getId(item)} type="button" aria-label={'Show version '+(position+1)+' · '+timestamp(time)}
                 disabled={locked} aria-current={position===index || undefined}
-                className={'flex h-7 w-10 items-center justify-center rounded-md hover:bg-slate-200 dark:hover:bg-slate-800'+focus}
-                onClick={()=>choose(position)} onFocus={()=>setHover(time)} onBlur={()=>setHover(undefined)}
-                onMouseEnter={()=>setHover(time)} onMouseLeave={()=>setHover(undefined)}>
+                className={'flex h-7 w-10 shrink-0 items-center justify-center rounded-md hover:bg-slate-200 dark:hover:bg-slate-800'+focus}
+                onClick={()=>choose(position)} onFocus={()=>{setHovered(undefined);setFocused(position);}} onBlur={()=>setFocused(undefined)}
+                onMouseEnter={()=>setHovered(position)} onMouseLeave={()=>setHovered(undefined)}>
                 <span className={position===index?'h-1 w-7 rounded-full bg-sky-700 dark:bg-sky-300':
                   'h-0.5 w-4 rounded-full bg-slate-400 dark:bg-slate-500'} />
               </button>;
@@ -451,6 +466,10 @@ function HistoryWindow<T,D>(props:HistoryDialogProps<T,D>) {
         </nav>
       </div>
     </div>
+    <footer className="flex min-h-6 shrink-0 items-end">
+      {time!==undefined && <time dateTime={time}
+        className="rounded-md bg-white px-2 py-1 text-xs tabular-nums shadow-sm dark:bg-slate-900">{timestamp(time)}</time>}
+    </footer>
   </dialog>;
 }
 

@@ -42,13 +42,14 @@ export type BulkTableProps<T> = {
   resizable?: boolean;
 };
 
-function Checkbox({label, checked, mixed = false, disabled, toggle}: {
-  label: string; checked: boolean; mixed?: boolean; disabled: boolean; toggle: () => void;
+export function SelectionCheckbox({label, checked, mixed = false, disabled, toggle, showLabel}: {
+  label: string; checked: boolean; mixed?: boolean; disabled: boolean; toggle: () => void; showLabel?: boolean;
 }) {
-  return <label className="flex min-h-10 w-10 items-center justify-center">
+  return <label className={'flex min-h-10 items-center justify-center ' + (showLabel ? 'gap-1 text-xs ' + quiet : 'w-10')}>
     <input type="checkbox" aria-label={label} className={'h-4 w-4 accent-sky-700' + focus}
       checked={checked} aria-checked={mixed ? 'mixed' : checked} disabled={disabled}
       ref={node => { if (node) node.indeterminate = mixed; }} onChange={toggle} />
+    {showLabel && label}
   </label>;
 }
 
@@ -180,13 +181,13 @@ export function BulkTable<T>({label, rows, rowId, rowLabel, selectable, columns,
         storageKey={storageKey} resizable={resizable} scrollContainer="parent"
         headClassName="sticky top-0 z-10 bg-slate-50 text-xs dark:bg-slate-800"
         columns={[{key: '__selection', className: 'w-10', resizable: false, min: 40, header:
-          <Checkbox label="Select rows on this page" disabled={locked || !pageIds.length}
+          <SelectionCheckbox label="Select rows on this page" disabled={locked || !pageIds.length}
             checked={!!pageIds.length && checked === pageIds.length} mixed={checked > 0 && checked < pageIds.length}
             toggle={() => pick(pageIds, checked !== pageIds.length)} />}, ...columns]}>
         {visible.map(({row, id, enabled}) => {
           const marked = enabled && selection.has(id);
           return <tr key={id} className={'border-t ' + divider + ' ' + (marked ? selected : hover)}>
-            <td className="w-10"><Checkbox label={'Select ' + rowLabel(row)} disabled={locked || !enabled}
+            <td className="w-10"><SelectionCheckbox label={'Select ' + rowLabel(row)} disabled={locked || !enabled}
               checked={marked} toggle={() => pick([id], !marked)} /></td>
             {renderCells(row, marked, locked)}
           </tr>;

@@ -15,6 +15,18 @@ export type PagerProps = Count & {
   edges?: boolean;
 };
 
+/** Keep the server's exact cursors for visited pages. The first page has no cursor. */
+export function cursorPages<T extends string | number>(cursors: readonly T[], next: T | null, setCursors: (values: T[]) => void) {
+  const page = cursors.length + 1;
+  const hasMore = typeof next === 'number' ? Number.isSafeInteger(next) && next > Number(cursors.at(-1) ?? 0)
+    : !!next && !cursors.includes(next);
+  function change(target: number) {
+    if (target === page - 1 && cursors.length) setCursors(cursors.slice(0, -1));
+    if (target === page + 1 && hasMore && next !== null) setCursors([...cursors, next]);
+  }
+  return { page, hasMore, change };
+}
+
 /** A one-based page for counted lists or APIs that return only has_more. */
 export function Pager({page, total, limit, hasMore, label, change, busy, compact = true,
   buttonClassName = button, previousText, nextText, edges = false}: PagerProps) {
