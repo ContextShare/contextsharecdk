@@ -1,12 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { getEventListeners } from 'node:events';
 import { createElement as h } from 'react';
 import renderer from 'react-test-renderer';
 import cdk from '../dist/index.js';
 
 const { act, create } = renderer;
 
-function panel(t, { hidden = false, ...options } = {}) {
+function panel(t, { hidden = false, scope = 'a/1', ...options } = {}) {
   const reads = [], renders = [], timers = new Map();
   const doc = Object.assign(new EventTarget(), { hidden });
   const win = Object.assign(new EventTarget(), {
@@ -38,18 +39,63 @@ function panel(t, { hidden = false, ...options } = {}) {
     renders.push(text);
     return h('button', {onClick: refresh}, text);
   }
-  act(() => { view = create(h(Panel, {scope: 'a/1'})); });
-  const event = name => act(() => {
-    (name === 'visibilitychange' ? doc : win).dispatchEvent(new Event(name));
+  act(() => { view = create(h(Panel, {scope})); });
+  const target = name => name === 'visibilitychange' ? doc : win;
+  const event = (name, props) => act(() => {
+    target(name).dispatchEvent(Object.assign(new Event(name), props));
   });
   return {
     reads, renders, timers, user, close, event,
+    listeners: name => getEventListeners(target(name), name).length,
     text: () => view.root.findByType('button').children.join(''),
     update: (scope, tag) => act(() => { view.update(h(Panel, {scope, tag})); }),
     hide(value) { doc.hidden = value; event('visibilitychange'); },
     refresh: () => act(() => { view.root.findByType('button').props.onClick(); }),
   };
 }
+
+test('null removes listeners, pending work and data even when the same panel reopens', async t => {
+  const p = panel(t, {scope: null, timeoutMs: 1000, refreshOnFocus: true});
+  function idle() {
+    p.refresh();
+    assert.equal(p.text(), '');
+    assert.equal(p.timers.size, 0);
+    for (const name of ['visibilitychange', 'pagehide', 'pageshow', 'storage', 'focus']) {
+      assert.equal(p.listeners(name), 0);
+    }
+  }
+  idle();
+  assert.equal(p.reads.length, 0);
+  p.update('a');
+  await act(async () => { p.reads[0].finish('Private'); });
+  assert.equal(p.text(), 'Private');
+  p.update(null);
+  idle();
+  p.renders.length = 0;
+  p.update('a');
+  assert.equal(p.renders[0], 'Loading');
+  p.update(null);
+  assert.ok(p.reads[1].signal.aborted);
+  await act(async () => { p.reads[1].finish('Late'); });
+  idle();
+  assert.equal(p.reads.length, 2);
+});
+
+test('initial pageshow preserves a read and a restored page uses the latest enabled scope', async t => {
+  const p = panel(t);
+  p.event('pageshow');
+  assert.equal(p.reads.length, 1);
+  await act(async () => { p.reads[0].finish('Ready'); });
+  p.event('pageshow');
+  assert.equal(p.text(), 'Ready');
+  p.event('pageshow', {persisted: true});
+  assert.equal(p.text(), 'Loading');
+  p.event('pagehide');
+  p.update(null);
+  p.event('pageshow', {persisted: true});
+  p.update('b');
+  assert.deepEqual(p.reads.map(r => r.scope), ['a/1', 'a/1', 'b']);
+});
 
 test('a new page is empty before effects run and late replies cannot replace a new task', async t => {
   const p = panel(t);
@@ -70,6 +116,17 @@ test('a new page is empty before effects run and late replies cannot replace a n
   p.refresh();
   assert.equal(p.text(), 'Loading');
   assert.equal(p.reads[3].tag, 'updated');
+});
+
+test('only a different review object restarts a read of the same session', async t => {
+  const scope = {session: 'a'};
+  const p = panel(t, {scope});
+  await act(async () => { p.reads[0].finish('First revision'); });
+  p.update(scope);
+  assert.equal(p.text(), 'First revision');
+  p.update({...scope});
+  assert.equal(p.text(), 'Loading');
+  assert.equal(p.reads.length, 2);
 });
 
 test('a changed or unreadable identity suppresses both incoming and displayed private data', async t => {
