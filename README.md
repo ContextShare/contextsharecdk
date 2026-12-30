@@ -221,14 +221,25 @@ explicit review form. The server must check access and the reviewed head,
 then append a revision in one transaction. Throw `HistoryConflictError`
 only with a message safe for the viewer. Other exceptions remain private.
 
+## Private panel data
+
+Import `useVisibleRead` from `@cdk/visible-read`. Pass a key for the resource
+and page, a loader accepting an abort signal, and optional `timeoutMs` or
+`refreshOnFocus`. Keep secrets out of the key. Return `{ data, current }`
+after checking the response and its scope. The `current()` callback must
+verify that the original reader still has the same identity. Each panel
+owns its authentication policy and messages. The hook cancels hidden or
+superseded reads and exposes `data`, `loading`, `failed` and `refresh`.
+
 ## Verify changes
 
-In a standalone CDK checkout with Node 22, use `npm ci` and `npm test`.
-The tests exercise server-rendered semantics, paging, cross-page selection,
-review and partial failures, deferred imports, retry and unmount behavior.
+Push a reviewed pin to the ContextShare host. Its Jenkins worker runs the
+CDK checks under Node 22, including server-rendered semantics, paging,
+cross-page selection, partial failures, deferred imports and private reads.
+Keep all builds and tests on Jenkins.
 
 The core and each optional package initialize the pinned checkout before
-building. Run `bash lib/ci/check-pin.sh` in the consumer after checkout.
+building. Jenkins runs `bash lib/ci/check-pin.sh` after checkout.
 Component repositories invoke `bash lib/ci/verify-component.sh <id>` through
 their own `ci/verify.sh`. The verifier checks the repository identity and
 Git revision, tests offline in a pinned Docker image and checks the npm
@@ -241,5 +252,5 @@ publisher rechecks the CDK pin, job, main revision and checksums before
 publishing to the per-commit directory.
 
 To adopt a reviewed update, fetch the CDK and check out the chosen commit
-in `lib/`, commit the changed gitlink in each consumer, and rerun the
-consumer's tests. CI always uses that commit.
+in `lib/`, commit the changed gitlink in each consumer and verify the
+Jenkins run triggered by its push. CI always uses that commit.
