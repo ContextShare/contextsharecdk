@@ -1,19 +1,7 @@
 #!/usr/bin/env bash
 # Each package invokes this script with its fixed repository name.
 set -Eeuo pipefail
-cd "$(dirname "$0")/../.."
-if [[ $# != 1 ]]; then
-  echo 'The component verifier needs exactly one package ID.' >&2
-  exit 1
-fi
-name=$1
-case "$name" in
-  contextapproval|contextartifacts|contextrules|contextsearch|contextstats) ;;
-  *) echo 'Cannot verify a component outside the ContextShare package list.' >&2; exit 1 ;;
-esac
-[[ ${GIT_COMMIT:?} =~ ^[a-f0-9]{40}$ && $(git rev-parse HEAD) == "$GIT_COMMIT" ]]
-[[ $(git remote get-url origin) == "https://github.com/ContextShare/$name.git" ]]
-bash lib/ci/check-pin.sh
+source "$(dirname "$0")/component-checkout.sh"
 changes=$(git status --porcelain --untracked-files=all)
 [[ -z "$changes" ]]
 image='node:22-bookworm@sha256:a9d1a8d55c021ed343f07bf360b214da01a663c00e1ea1ab925e64b296611a31'

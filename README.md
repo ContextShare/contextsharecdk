@@ -227,6 +227,11 @@ Git revision, tests offline in a pinned Docker image and checks the npm
 archive before publication. Each package keeps its own public contract.
 The UI and build tools stay outside those server archives.
 
+After archiving the package, each Jenkinsfile calls
+`bash lib/ci/publish-component.sh <id>` with its fixed package ID. The
+publisher rechecks the CDK pin, job, main revision and checksums before
+publishing to the per-commit directory.
+
 To adopt a reviewed update, fetch the CDK and check out the chosen commit
 in `lib/`, commit the changed gitlink in each consumer, and rerun the
 consumer's tests. CI always uses that commit.
