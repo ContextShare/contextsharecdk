@@ -78,6 +78,9 @@ export function Overview({ page, change, total, rows }: {
   Set `previousText` and `nextText` to supply complete names such as
   “Newer” and “Older” for both text and icon buttons.
   Use `edges` with counted pages to add first and last controls.
+- `HelpTip` opens on hover or focus. Tap to pin it, tap again to dismiss
+  it, or press Escape. Use the arrow or page keys to scroll a long tip.
+  Pass a portal renderer when help must sit outside selectable content.
 - `Widget` mounts its children on expansion and unmounts on collapse.
   Define `lazyComponent` at module scope to defer the import until first
   mount, reuse the code and retry a failed load. Keep authorization,
