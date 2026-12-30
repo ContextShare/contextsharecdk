@@ -1,10 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { renderToStaticMarkup } from 'react-dom/server';
-import {act, create, h} from './render.mjs';
+import {act, button, create, h, mount, press} from './render.mjs';
 import cdk from '../dist/index.js';
 
-const { Table } = cdk;
+const { Table, sortControls } = cdk;
 const columns = [
   {key:'title',header:'Session',min:100,initial:240},
   {key:'input',header:h('button',{type:'button'},'Sort'),label:'Input tokens',sort:'descending',min:96,initial:104},
@@ -25,6 +25,75 @@ function mockGlobal(t,name,value) {
   Object.defineProperty(globalThis,name,{configurable:true,value});
   t.after(()=>{if(original)Object.defineProperty(globalThis,name,original);else delete globalThis[name];});
 }
+
+function sortable(props) {
+  const sorting = sortControls({
+    labels:{input:'Most input',title:'Alphabetical'}, ascending:['title'], value:'input', ...props,
+  });
+  return h('div',null,sorting.select('Sort sessions'),sorting.direction(),
+    example({columns:[
+      {...columns[0],...sorting.column('title','Session')},
+      {...columns[1],...sorting.column('input','Input tokens',
+        h('button',{type:'button',onClick:props.help},'Help'))},
+      columns[2],
+    ]}));
+}
+function select(view,value) {
+  act(()=>view.root.findByType('select').props.onChange({target:{value}}));
+}
+
+test('fixed rankings share the dropdown and header without offering unsupported actions', async () => {
+  const changes = [];
+  const change = (...args)=>changes.push(args);
+  const view = await mount(sortable({change}));
+  const active = () => view.root.findAllByType('th').filter(cell=>cell.props['aria-sort'])
+    .map(cell=>[cell.props['aria-label'],cell.props['aria-sort']]);
+  assert.deepEqual(active(),[['Input tokens','descending']]);
+  assert.equal(button(view,'Sort by input tokens'),undefined);
+  assert.equal(button(view,'Sort by actions'),undefined);
+  assert.equal(button(view,'Sort ascending'),undefined);
+  select(view,'input');
+  select(view,'bogus');
+  await press(view,'Sort by session');
+  assert.deepEqual(changes,[['title','asc']]);
+  assert.equal(view.root.findByType('select').props.value,'input');
+  act(()=>view.update(sortable({change,value:'title'})));
+  assert.deepEqual(active(),[['Session','ascending']]);
+  assert.equal(button(view,'Sort by session'),undefined);
+  select(view,'input');
+  assert.deepEqual(changes,[['title','asc'],['input','desc']]);
+  act(()=>view.unmount());
+});
+
+test('reversible sorts respect pending requests and ignore help and resize gestures', async () => {
+  const changes = [];
+  let helps = 0;
+  const props = {order:'desc', change:(...args)=>changes.push(args), help:()=>{helps++;}};
+  const view = await mount(sortable(props));
+  await press(view,'Help');
+  assert.equal(helps,1);
+  key(view,'ArrowRight');
+  const down = {clientX:100,pointerId:1,button:0,isPrimary:true,
+    currentTarget:{setPointerCapture(){},hasPointerCapture:()=>true}};
+  act(()=>handle(view).props.onPointerDown(down));
+  act(()=>handle(view).props.onPointerMove({...down,clientX:120}));
+  act(()=>handle(view).props.onLostPointerCapture());
+  assert.equal(width(view),132);
+  select(view,'input');
+  assert.deepEqual(changes,[]);
+  await press(view,'Sort by input tokens');
+  act(()=>view.update(sortable({...props,busy:true})));
+  await press(view,'Sort by session');
+  await press(view,'Sort ascending');
+  select(view,'title');
+  assert.deepEqual(changes,[['input','asc']]);
+  act(()=>view.update(sortable({...props,order:'asc'})));
+  await press(view,'Sort descending');
+  select(view,'title');
+  assert.deepEqual(changes,[['input','asc'],['input','desc'],['title','asc']]);
+  assert.equal(width(view),132);
+  act(()=>view.unmount());
+});
 
 test('sortable headers and named vertical separators stay independent, with responsive and fixed opt-outs', () => {
   const html = renderToStaticMarkup(example({resizeAt:'xl'}));
