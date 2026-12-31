@@ -97,6 +97,13 @@ export function Overview({ page, change, total, rows }: {
 
 ## Sorting and resizing tables
 
+For narrow screens, use `useCards()` from `@cdk/touch-card` to switch at
+the same 1024 px breakpoint as the table. Render a single copy of each
+action. A narrow drawer can select cards at any viewport width. For views
+that keep the same markup, `touchCard`, `touchHeading` and `touchTarget`
+apply below that breakpoint. `TouchDetail` opens a native disclosure with
+a label, a value and space for the calculation or linked evidence.
+
 Use `sortControls` from `@cdk/sort` for server-sorted lists. Supply the
 available labels, current value and a change handler. Spread
 `sorting.column(key, label, help)` into the corresponding table column and
@@ -132,6 +139,8 @@ header. The hook accepts tracks with `key`, `initial` and `min` values.
 ## Selection and bulk operations
 
 `BulkTable<T>` combines `Table` and `Pager` for a complete filtered list.
+Pass an empty `operations` array for a read-only list. Removing all operations
+clears the selection and pending review while retaining the page and widths.
 The header checkbox toggles selectable rows on the current page. **Select
 all matching rows** includes the other pages. **Clear selection** clears
 every page. Rows keep their selection by ID when sorted and lose it when
