@@ -32,6 +32,7 @@ export type BulkTableProps<T> = {
   selectable?: (row: T) => boolean;
   columns: readonly Column[];
   renderCells: (row: T, selected: boolean, locked: boolean) => ReactNode;
+  /** An empty list omits the selection controls and clears existing selections. */
   operations: readonly BulkOperation<T>[];
   pageSize?: number;
   busy?: boolean;
@@ -69,11 +70,12 @@ export function BulkTable<T>({label, rows, rowId, rowLabel, selectable, columns,
   const region = useRef<HTMLDivElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
 
-  const indexed = rows.map(row => ({row, id: rowId(row), enabled: selectable?.(row) ?? true}));
+  const hasOperations = operations.length > 0;
+  const indexed = rows.map(row => ({row, id: rowId(row), enabled: hasOperations && (selectable?.(row) ?? true)}));
   const ids = new Set(indexed.map(item => item.id));
   const actionIds = new Set(operations.map(op => op.id));
   const invalid = ids.size !== rows.length || ids.has('') || actionIds.size !== operations.length || actionIds.has('');
-  const available = indexed.filter(item => item.enabled);
+  const available = hasOperations ? indexed.filter(item => item.enabled) : [];
   const chosen = available.filter(item => selection.has(item.id));
   const actions = operations.map(op => ({
     op, targets: chosen.filter(({row}) => !op.eligible || op.eligible(row)).map(item => item.row),
@@ -81,7 +83,7 @@ export function BulkTable<T>({label, rows, rowId, rowLabel, selectable, columns,
   const preview = actions.find(({op}) => op.id === review?.id);
   const stale = review && (!preview?.op.review || review.label !== preview.op.label ||
     review.rows.length !== preview.targets.length || review.rows.some((row, i) => row !== preview.targets[i]));
-  const locked = busy || !!pending || !!review;
+  const locked = busy || !!pending || (hasOperations && !!review);
   const limit = Number.isSafeInteger(pageSize) && pageSize > 0 ? pageSize : 20;
   const current = Math.min(page, Math.max(1, Math.ceil(rows.length / limit)));
   const visible = indexed.slice((current - 1) * limit, current * limit);
@@ -97,7 +99,10 @@ export function BulkTable<T>({label, rows, rowId, rowLabel, selectable, columns,
     if (page !== current) setPage(current);
     if (invalid && selection.size) setSelection(new Set());
     else if (chosen.length !== selection.size) setSelection(new Set(chosen.map(item => item.id)));
-    if (review && (invalid || stale)) {
+    if (!hasOperations) {
+      if (review) setReview(undefined);
+      if (notice) setNotice(undefined);
+    } else if (review && (invalid || stale)) {
       setReview(undefined);
       setNotice({error: true, message: 'The selection or available actions changed. Review the rows again.'});
     }
@@ -150,8 +155,15 @@ export function BulkTable<T>({label, rows, rowId, rowLabel, selectable, columns,
     }
   }
 
+  const tableColumns: readonly Column[] = hasOperations ? [{
+    key: '__selection', className: 'w-10', resizable: false, min: 40, header:
+      <SelectionCheckbox label="Select rows on this page" disabled={locked || !pageIds.length}
+        checked={!!pageIds.length && checked === pageIds.length} mixed={checked > 0 && checked < pageIds.length}
+        toggle={() => pick(pageIds, checked !== pageIds.length)} />,
+  }, ...columns] : columns;
+
   return <div className="min-w-0 space-y-2 text-sm [overflow-wrap:anywhere]">
-    <div role="group" aria-label={label + ' selection'} className="flex flex-wrap items-center gap-2">
+    {hasOperations && <div role="group" aria-label={label + ' selection'} className="flex flex-wrap items-center gap-2">
       <span className={'text-xs tabular-nums ' + quiet} aria-live="polite">{chosen.length} selected</span>
       {rows.length > limit && available.length > 0 && <button type="button" className={button}
         disabled={locked || chosen.length === available.length} onClick={() => pick(available.map(item => item.id), true)}>
@@ -163,9 +175,9 @@ export function BulkTable<T>({label, rows, rowId, rowLabel, selectable, columns,
         disabled={locked || !targets.length} onClick={() => apply(op, targets)}>
         {op.label}{targets.length !== chosen.length && ' (' + targets.length + ' of ' + chosen.length + ')'}
       </button>)}
-    </div>
+    </div>}
     {pending && <p role="status">{pending}…</p>}
-    {notice && <p role={notice.error ? 'alert' : 'status'}>{notice.message}</p>}
+    {hasOperations && notice && <p role={notice.error ? 'alert' : 'status'}>{notice.message}</p>}
     {review && preview && !stale && <div className={'space-y-2 rounded-lg border p-3 ' + divider}>
       <h3 tabIndex={-1} ref={heading} className="font-semibold">{review.label} · {review.rows.length}</h3>
       {preview.op.review?.(review.rows)}
@@ -180,19 +192,16 @@ export function BulkTable<T>({label, rows, rowId, rowLabel, selectable, columns,
       <Table label={label} busy={busy || !!pending} className={className}
         storageKey={storageKey} resizable={resizable} scrollContainer="parent"
         headClassName="sticky top-0 z-10 bg-slate-50 text-xs dark:bg-slate-800"
-        columns={[{key: '__selection', className: 'w-10', resizable: false, min: 40, header:
-          <SelectionCheckbox label="Select rows on this page" disabled={locked || !pageIds.length}
-            checked={!!pageIds.length && checked === pageIds.length} mixed={checked > 0 && checked < pageIds.length}
-            toggle={() => pick(pageIds, checked !== pageIds.length)} />}, ...columns]}>
+        columns={tableColumns}>
         {visible.map(({row, id, enabled}) => {
           const marked = enabled && selection.has(id);
           return <tr key={id} className={'border-t ' + divider + ' ' + (marked ? selected : hover)}>
-            <td className="w-10"><SelectionCheckbox label={'Select ' + rowLabel(row)} disabled={locked || !enabled}
-              checked={marked} toggle={() => pick([id], !marked)} /></td>
+            {hasOperations && <td className="w-10"><SelectionCheckbox label={'Select ' + rowLabel(row)} disabled={locked || !enabled}
+              checked={marked} toggle={() => pick([id], !marked)} /></td>}
             {renderCells(row, marked, locked)}
           </tr>;
         })}
-        {!rows.length && <tr><td colSpan={columns.length + 1} className={'p-3 ' + quiet}>{empty}</td></tr>}
+        {!rows.length && <tr><td colSpan={tableColumns.length} className={'p-3 ' + quiet}>{empty}</td></tr>}
       </Table>
     </div>
     <Pager label={label} total={rows.length} limit={limit} page={current} busy={locked} change={setPage} />
