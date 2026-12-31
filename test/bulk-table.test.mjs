@@ -37,6 +37,70 @@ test('row controls, table header, empty state and pager are accessible',()=>{
   assert.match(text(view),/No notes\./);
 });
 
+test('a table without bulk operations has only data columns, even when empty',()=>{
+  const options={operations:[],rowLabel:assert.fail,selectable:assert.fail};
+  const html=renderToStaticMarkup(h(BulkTable,{...props,...options}));
+  assert.doesNotMatch(html,/Notes selection|checkbox|Clear selection|Select all|0 selected/);
+  assert.match(html,/Resize Name column/);
+  assert.match(html,/Next Notes/);
+  const columns=[...props.columns,{key:'date',header:'Date'}];
+  const view=render({...options,columns,rows:[],empty:'Nothing here.'});
+  assert.equal(view.root.findAllByProps({scope:'col'}).length,2);
+  assert.equal(view.root.findByType('td').props.colSpan,2);
+  assert.equal(inputs(view).length,0);
+  assert.equal(buttons(view).length,0);
+  assert.match(text(view),/Nothing here\./);
+});
+
+test('removing bulk operations keeps the page and widths while clearing selections across pages',async()=>{
+  const view=render();
+  const handle=()=>view.root.findByProps({'aria-label':'Resize Name column'});
+  const visible=()=>view.root.findAllByProps({scope:'row'}).map(cell=>cell.children[0]);
+  const width=handle().props['aria-valuenow'];
+  act(()=>handle().props.onKeyDown({key:'ArrowRight',preventDefault(){}}));
+  await press(view,'Select all 4 matching rows');
+  await press(view,'Copy');
+  await press(view,'Next Notes');
+  assert.deepEqual(checked(view),[true,true]);
+  update(view,{operations:[]});
+  assert.deepEqual(visible(),['c','d']);
+  assert.equal(inputs(view).length,0);
+  assert.equal(view.root.findAllByProps({scope:'col'}).length,1);
+  assert.equal(view.root.findAllByType('td').length,0);
+  assert.equal(view.root.findAllByProps({'data-selected':true}).length,0);
+  assert.equal(handle().props['aria-valuenow'],width+8);
+  assert.doesNotMatch(text(view),/Notes selection|Copied|Clear selection/);
+  await press(view,'Previous Notes');
+  assert.deepEqual(visible(),['a','b']);
+  update(view,{});
+  assert.equal(handle().props['aria-valuenow'],width+8);
+  assert.deepEqual(checked(view),[false,false]);
+  assert.equal(button(view,'Copy').props.disabled,true);
+  assert.doesNotMatch(text(view),/Copied/);
+  await press(view,'Next Notes');
+  assert.deepEqual(checked(view),[false,false]);
+  check(view,1);
+  await press(view,'Copy');
+  assert.deepEqual(checked(view),[true,false]);
+  assert.match(text(view),/Copied\./);
+});
+
+test('removing actions cancels a review without locking the pager or reviving confirmation',async()=>{
+  const options={operations:[{id:'save',label:'Save',review:()=>'Review changes',run:assert.fail}]};
+  const view=render(options);
+  check(view);
+  await press(view,'Save');
+  assert.ok(button(view,'Confirm Save'));
+  update(view,{operations:[]});
+  assert.equal(button(view,'Confirm Save'),undefined);
+  assert.equal(view.root.findAllByProps({'data-locked':true}).length,0);
+  await press(view,'Next Notes');
+  update(view,options);
+  assert.equal(button(view,'Confirm Save'),undefined);
+  assert.equal(button(view,'Save').props.disabled,true);
+  assert.doesNotMatch(text(view),/Review changes|Review the rows again/);
+});
+
 test('a visible selection label stays mixed while a transcript change is pending',()=>{
   const input = {};
   const options = {label:'Select all',showLabel:true,checked:false,mixed:true,disabled:true,toggle:()=>{}};
