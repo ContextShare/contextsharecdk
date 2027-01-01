@@ -78,6 +78,9 @@ export function Overview({ page, change, total, rows }: {
   Set `previousText` and `nextText` to supply complete names such as
   “Newer” and “Older” for both text and icon buttons.
   Use `edges` with counted pages to add first and last controls.
+  Below 1024 px, default pager buttons measure at least 44 × 44 px.
+  `buttonClassName` replaces the default styles. Include `styles.touchTarget`
+  in your custom classes to keep the same minimum size.
   For a cursor API, spread `cursorPages(cursors, next, setCursors)` into
   `Pager`. Start with an empty array and reset it on a scope change.
   Repeated opaque cursors and offsets that do not advance stop paging.
