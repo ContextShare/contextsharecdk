@@ -6,6 +6,7 @@ export const focus = ' focus-visible:outline focus-visible:outline-2 focus-visib
 export const selected = 'bg-sky-50 text-sky-800 dark:bg-sky-950/60 dark:text-sky-200';
 export const surface = 'min-w-0 border bg-white dark:bg-slate-900 ' + divider;
 export const panel = surface + ' rounded-xl';
+export const touchTarget = 'max-lg:min-h-11 max-lg:min-w-11';
 const action = 'inline-flex min-h-10 items-center justify-center gap-2 rounded-lg px-3 py-2 text-sm font-medium disabled:cursor-not-allowed disabled:opacity-50' + focus;
 export const button = action + ' border border-slate-300 enabled:hover:bg-slate-100 dark:border-slate-600 dark:enabled:hover:bg-slate-800';
 export const primary = action + ' bg-sky-700 text-white enabled:hover:bg-sky-800 dark:bg-sky-400 dark:text-slate-950 dark:enabled:hover:bg-sky-300';

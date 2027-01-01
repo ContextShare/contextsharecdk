@@ -1,4 +1,4 @@
-import { button } from './styles';
+import { button, touchTarget } from './styles';
 
 type Count = { total: number; limit: number; hasMore?: never } | { hasMore: boolean; total?: never; limit?: never };
 export type PagerProps = Count & {
@@ -29,7 +29,7 @@ export function cursorPages<T extends string | number>(cursors: readonly T[], ne
 
 /** A one-based page for counted lists or APIs that return only has_more. */
 export function Pager({page, total, limit, hasMore, label, change, busy, compact = true,
-  buttonClassName = button, previousText, nextText, edges = false}: PagerProps) {
+  buttonClassName = button + ' ' + touchTarget, previousText, nextText, edges = false}: PagerProps) {
   const pages = total == null ? undefined : Math.max(1, Math.ceil(total / limit!));
   const next = pages == null ? hasMore : page < pages;
   if (page <= 1 && !next) return null;

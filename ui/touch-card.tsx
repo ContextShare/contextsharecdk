@@ -16,8 +16,8 @@ export function useCards() {
 }
 
 // Keep desktop tables and controls in charge of their own layout.
+export { touchTarget } from './styles';
 export const touchCard = 'max-lg:min-w-0 max-lg:rounded-2xl max-lg:border max-lg:border-slate-200 max-lg:bg-white max-lg:p-3.5 max-lg:dark:border-slate-700 max-lg:dark:bg-slate-900';
-export const touchTarget = 'max-lg:min-h-11 max-lg:min-w-11';
 export const touchHeading = 'max-lg:min-w-0 max-lg:whitespace-normal max-lg:text-[17px] max-lg:font-bold max-lg:leading-snug max-lg:[overflow-wrap:anywhere]';
 
 /** Omit name for independent disclosures. A shared name groups an accordion. */
