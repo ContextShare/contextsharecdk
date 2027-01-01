@@ -45,6 +45,23 @@ test('counted pagination handles boundaries and text alternatives', () => {
   }
 });
 
+test('pager buttons use mobile targets by default and respect custom classes', () => {
+  assert.equal(cdk.styles.touchTarget, cdk.touchTarget);
+  for (const options of [{total:30,limit:10,edges:true},{hasMore:true,compact:false}]) {
+    const props = {label:'Sessions',page:2,change:()=>{},...options};
+    const view = create(h(Pager,props));
+    const classes = () => view.root.findAllByType('button').map(b=>b.props.className);
+    const defaults = classes();
+    assert.equal(defaults.length,options.edges ? 4 : 2);
+    for (const name of defaults) {
+      assert.ok(name.includes(cdk.styles.button));
+      assert.ok(name.includes(cdk.touchTarget));
+    }
+    view.update(h(Pager,{...props,buttonClassName:'custom'}));
+    assert.deepEqual(classes(),defaults.map(()=>'custom'));
+  }
+});
+
 test('counted pagers can jump to the first and last pages with separate button names', () => {
   const calls = [];
   const props = {label:'Session',page:2,total:30,limit:10,edges:true,change:page=>calls.push(page)};
