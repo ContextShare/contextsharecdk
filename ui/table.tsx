@@ -74,18 +74,28 @@ export function useColumnWidths(storageKey: string | undefined, columns: readonl
     catch { /* The in-memory controls still work with storage disabled. */ }
   }, [saved, storageKey]);
 
-  // Start with the natural widths, so dragging a later column does not
-  // silently shrink its neighbor. Only the first flexible track fills space.
-  const fluid = columns.findIndex(column => column.resizable !== false);
-  const remaining = available - spacing - columns.reduce((sum, col, i) => sum + (i === fluid ? 0 : col.initial), 0);
-  const natural = columns.map((column, i) =>
-    Math.max(column.min, i === fluid && available ? remaining : column.initial));
-  // A wide column must be able to grow from its reset width. Deriving the
-  // bound from that width keeps it stable throughout a drag or a key repeat.
-  const limits = natural.map(width => Math.max(defaultLimit, Math.ceil(width * 2)));
-  const adjusted = (column: ColumnTrack, i: number) => column.resizable !== false && Object.hasOwn(custom, column.key)
+  const last = columns.length - 1;
+  const editable = (i: number) => i < last && columns[i].resizable !== false;
+  const natural = columns.map(column => Math.max(column.min, column.initial));
+  const space = available - natural.reduce((sum, width) => sum + width, spacing);
+  // Keep the limit stable during a drag, including on ultrawide screens.
+  const limits = natural.map(width => Math.max(defaultLimit, Math.ceil(2 * (width + Math.max(0, space)))));
+  const adjusted = (column: ColumnTrack, i: number) => editable(i) && Object.hasOwn(custom, column.key)
     && custom[column.key] >= column.min && custom[column.key] <= limits[i];
-  const widths = columns.map((column, i) => adjusted(column, i) ? custom[column.key] : natural[i]);
+  // Fit from left to right so dragging a divider never shifts earlier tracks.
+  // Reserve the final minimum and shrink unsized tracks only as needed.
+  let remaining = available - spacing;
+  let deficit = last < 0 ? 0 : columns[last].min - natural[last] - space;
+  const widths = columns.map((column, i) => {
+    // Ignore a saved preference at the edge without erasing it on reorder.
+    if (i === last) return available ? Math.max(column.min, remaining) : natural[i];
+    let width = natural[i];
+    if (adjusted(column, i)) width = custom[column.key];
+    else if (available && editable(i) && deficit > 0) width = Math.max(column.min, width - deficit);
+    remaining -= width;
+    deficit += width - natural[i];
+    return width;
+  });
   function resize({ key, min }: ColumnTrack, limit: number, width?: number) {
     setSaved(previous => {
       const next: Widths = previous.key === storageKey ? { ...previous.widths } : {};
@@ -96,7 +106,7 @@ export function useColumnWidths(storageKey: string | undefined, columns: readonl
   }
   function handle(index: number, label: string, position = 'right-0', display = 'flex') {
     const column = columns[index];
-    if (column.resizable === false) return null;
+    if (!editable(index)) return null;
     return <ResizeHandle label={label} min={column.min} max={limits[index]} width={widths[index]} position={position + ' ' + display}
       resize={width => resize(column, limits[index], width)} />;
   }
