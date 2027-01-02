@@ -123,8 +123,11 @@ selection and help buttons remain separate. The selection checkbox in
 `BulkTable` has a fixed width.
 
 Leave column sizes unset to preserve the browser’s natural layout. To
-set widths, supply `initial` and `min` in pixels. The first flexible column
-fills available space. Give a JSX header a short `label` for its separator.
+set widths, supply `initial` and `min` in pixels. The last visible column
+fills the remaining width and has no resize handle at its outer edge.
+Drag the divider to its left to change the space available. A narrow
+layout respects minimum widths and scrolls when the columns cannot fit.
+Give a JSX header a short `label` for its separator.
 Pass `resizable={false}` to the table or set `resizable: false` on a column
 to disable resizing. Use `resizeAt="xl"` if the desktop header starts at
 that breakpoint instead of the default `lg`. Narrow screens keep the
@@ -133,6 +136,8 @@ existing scrolling region to keep the header sticky.
 
 Supply a stable `storageKey` to persist widths by column key in local storage.
 Without that prop, or when storage is blocked, changes stay in memory.
+Pass only the visible columns in display order. If a column becomes last,
+its saved width stays available for when it moves back inside the table.
 For related grids that share widths, call `useColumnWidths(storageKey,
 columns, spacing)` once. Pass the returned `container` ref to the outer
 element, render tracks from `widths`, use `total` for their combined width
