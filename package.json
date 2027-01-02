@@ -1,6 +1,6 @@
 {
   "name": "@contextshare/contextsharecdk",
-  "version": "0.4.13",
+  "version": "0.4.14",
   "description": "Shared components and verification tools for ContextShare",
   "private": true,
   "sideEffects": false,
