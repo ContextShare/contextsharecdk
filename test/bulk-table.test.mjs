@@ -26,6 +26,7 @@ test('row controls, table header, empty state and pager are accessible',()=>{
   assert.match(markup, /<table aria-label="Notes"/);
   assert.match(markup, /<th scope="col"[^>]*>Name/);
   assert.match(markup, /Select rows on this page/);
+  assert.doesNotMatch(markup,/role="separator"/);
   assert.match(markup, /Select note 19/);
   assert.doesNotMatch(markup, /Select note 20/);
   assert.match(markup, /Select all 280 matching rows/);
@@ -41,11 +42,13 @@ test('a table without bulk operations has only data columns, even when empty',()
   const options={operations:[],rowLabel:assert.fail,selectable:assert.fail};
   const html=renderToStaticMarkup(h(BulkTable,{...props,...options}));
   assert.doesNotMatch(html,/Notes selection|checkbox|Clear selection|Select all|0 selected/);
-  assert.match(html,/Resize Name column/);
+  assert.doesNotMatch(html,/role="separator"/);
   assert.match(html,/Next Notes/);
   const columns=[...props.columns,{key:'date',header:'Date'}];
   const view=render({...options,columns,rows:[],empty:'Nothing here.'});
   assert.equal(view.root.findAllByProps({scope:'col'}).length,2);
+  assert.match(text(view),/Resize Name column/);
+  assert.doesNotMatch(text(view),/Resize Date column/);
   assert.equal(view.root.findByType('td').props.colSpan,2);
   assert.equal(inputs(view).length,0);
   assert.equal(buttons(view).length,0);
@@ -53,7 +56,14 @@ test('a table without bulk operations has only data columns, even when empty',()
 });
 
 test('removing bulk operations keeps the page and widths while clearing selections across pages',async()=>{
-  const view=render();
+  const data={
+    columns:[...props.columns,{key:'date',header:'Date'}],
+    renderCells:(row,selected)=>[
+      h('th',{key:'name',scope:'row','data-selected':selected},row.id),
+      h('td',{key:'date'},'Jan 2'),
+    ],
+  };
+  const view=render(data);
   const handle=()=>view.root.findByProps({'aria-label':'Resize Name column'});
   const visible=()=>view.root.findAllByProps({scope:'row'}).map(cell=>cell.children[0]);
   const width=handle().props['aria-valuenow'];
@@ -62,17 +72,17 @@ test('removing bulk operations keeps the page and widths while clearing selectio
   await press(view,'Copy');
   await press(view,'Next Notes');
   assert.deepEqual(checked(view),[true,true]);
-  update(view,{operations:[]});
+  update(view,{...data,operations:[]});
   assert.deepEqual(visible(),['c','d']);
   assert.equal(inputs(view).length,0);
-  assert.equal(view.root.findAllByProps({scope:'col'}).length,1);
-  assert.equal(view.root.findAllByType('td').length,0);
+  assert.equal(view.root.findAllByProps({scope:'col'}).length,2);
+  assert.equal(view.root.findAllByType('td').length,2);
   assert.equal(view.root.findAllByProps({'data-selected':true}).length,0);
   assert.equal(handle().props['aria-valuenow'],width+8);
   assert.doesNotMatch(text(view),/Notes selection|Copied|Clear selection/);
   await press(view,'Previous Notes');
   assert.deepEqual(visible(),['a','b']);
-  update(view,{});
+  update(view,data);
   assert.equal(handle().props['aria-valuenow'],width+8);
   assert.deepEqual(checked(view),[false,false]);
   assert.equal(button(view,'Copy').props.disabled,true);

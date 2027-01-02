@@ -4,11 +4,11 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import {act, button, create, h, mount, press} from './render.mjs';
 import cdk from '../dist/index.js';
 
-const { Table, sortControls } = cdk;
+const { Table, sortControls, useColumnWidths } = cdk;
 const columns = [
   {key:'title',header:'Session',min:100,initial:240},
   {key:'input',header:h('button',{type:'button'},'Sort'),label:'Input tokens',sort:'descending',min:96,initial:104},
-  {key:'fixed',header:'Actions',initial:90,resizable:false},
+  {key:'fixed',header:'Actions',min:64,initial:90,resizable:false},
 ];
 const example = props => h(Table,{label:'Comparison',columns,...props},
   h('tr',null,h('th',{scope:'row'},'Sample'),h('td',null,'35'),h('td',null,'Open')));
@@ -24,6 +24,16 @@ function mockGlobal(t,name,value) {
   const original = Object.getOwnPropertyDescriptor(globalThis,name);
   Object.defineProperty(globalThis,name,{configurable:true,value});
   t.after(()=>{if(original)Object.defineProperty(globalThis,name,original);else delete globalThis[name];});
+}
+
+function containerWidth(t) {
+  let measure;
+  mockGlobal(t,'ResizeObserver',class {
+    constructor(callback) { measure=callback; }
+    observe() {}
+    disconnect() {}
+  });
+  return width => act(()=>measure([{contentRect:{width}}]));
 }
 
 function sortable(props) {
@@ -163,19 +173,67 @@ test('saved widths stay scoped, exclude invalid values, and degrade gracefully w
   act(()=>view.unmount());
 });
 
+test('the final visible column follows saved widths, keyboard changes and column visibility', async t => {
+  const viewport = containerWidth(t);
+  let saved = '{"input":144,"fixed":360}';
+  mockGlobal(t,'localStorage',{getItem:()=>saved,setItem:(_,value)=>{saved=value;}});
+  const tracks = columns.map(column=>({...column,resizable:true}));
+  const table = columns=>h(Table,{label:'Tracks',columns,storageKey:'tracks',scrollContainer:'parent'},
+    h('tr',null,columns.map(column=>h('td',{key:column.key},column.key))));
+  const view = await mount(table(tracks),{createNodeMock:()=>({})});
+  const sizes = ()=>view.root.findAllByType('col').map(col=>col.props.style.width);
+  const separators = ()=>view.root.findAllByProps({role:'separator'}).map(h=>h.props['aria-label']);
+  viewport(660.75);
+  assert.deepEqual(sizes(),[240,144,276]);
+  assert.deepEqual(separators(),['Resize Session column','Resize Input tokens column']);
+  key(view,'ArrowRight');
+  assert.deepEqual(sizes(),[240,152,268]);
+  act(()=>view.update(table(tracks.slice(0,2))));
+  assert.deepEqual(sizes(),[240,420]);
+  assert.deepEqual(separators(),['Resize Session column']);
+  viewport(760);
+  assert.deepEqual(sizes(),[240,520]);
+  act(()=>view.update(table([tracks[0],tracks[2],tracks[1]])));
+  assert.deepEqual(sizes(),[240,360,160]);
+  assert.deepEqual(separators(),['Resize Session column','Resize Actions column']);
+  act(()=>view.update(table(tracks)));
+  assert.deepEqual(sizes(),[240,152,368]);
+  assert.deepEqual(JSON.parse(saved),{input:152,fixed:360});
+  act(()=>view.unmount());
+});
+
+test('aligned grids account for gaps, keep fixed controls and overflow only below minimum widths', async t => {
+  const viewport = containerWidth(t);
+  const tracks = [{key:'select',min:40,initial:40,resizable:false},...columns];
+  function Grid({tracks}) {
+    const {container,widths,total,handle} = useColumnWidths(undefined,tracks,32);
+    return h('div',{ref:container,widths,total},tracks.map((track,i)=>h('div',{key:track.key},handle(i,track.key))));
+  }
+  const view = await mount(h(Grid,{tracks}),{createNodeMock:()=>({})});
+  const measure = (size,widths,total=size)=>{
+    viewport(size);
+    const row = view.root.findAllByType('div')[0];
+    assert.deepEqual(row.props.widths,widths);
+    assert.equal(row.props.total,total);
+  };
+  measure(700,[40,240,104,284]);
+  measure(400,[40,160,104,64]);
+  measure(332,[40,100,96,64]);
+  measure(290,[40,100,96,64],332);
+  act(()=>view.update(h(Grid,{tracks:[columns[0]]})));
+  measure(500,[468]);
+  assert.equal(view.root.findAllByProps({role:'separator'}).length,0);
+  act(()=>view.unmount());
+});
+
 test('ultrawide columns share one measured limit for keyboard, pointer, storage and reset', t => {
   const store = new Map([['wide','{"input":1600,"title":4801}']]);
   mockGlobal(t,'localStorage',{getItem:key=>store.get(key),setItem:(key,value)=>store.set(key,value)});
-  let view, measure;
-  mockGlobal(t,'ResizeObserver',class {
-    constructor(callback) { measure=callback; }
-    observe() {}
-    disconnect() {}
-  });
-  const viewport = width => act(()=>measure([{contentRect:{width}}]));
+  let view;
+  const viewport = containerWidth(t);
   const mount = () => {
     act(()=>{view=create(example({storageKey:'wide'}),{createNodeMock:()=>({})});});
-    viewport(2594); // 2400 available after the two other natural widths.
+    viewport(2594); // Up to 2400 available for Session before applying saved widths.
   };
   const title = () => view.root.findByProps({'aria-label':'Resize Session column'}).props;
   const press = key => act(()=>title().onKeyDown({key,preventDefault(){}}));
@@ -188,19 +246,19 @@ test('ultrawide columns share one measured limit for keyboard, pointer, storage 
   };
   mount();
   assert.equal(width(view),1600);
-  assert.equal(title()['aria-valuenow'],2400);
+  assert.equal(title()['aria-valuenow'],240);
   assert.equal(title()['aria-valuemax'],4800);
   press('ArrowRight');
-  assert.equal(title()['aria-valuenow'],2408);
+  assert.equal(title()['aria-valuenow'],248);
   press('ArrowLeft');
-  assert.equal(title()['aria-valuenow'],2400);
-  drag(32);
+  assert.equal(title()['aria-valuenow'],240);
+  drag(2192);
   assert.equal(title()['aria-valuetext'],'2432 pixels');
   act(()=>view.unmount());
   mount();
   assert.equal(title()['aria-valuenow'],2432);
   viewport(1194);
-  assert.equal(title()['aria-valuenow'],1000);
+  assert.equal(title()['aria-valuenow'],240);
   assert.equal(JSON.parse(store.get('wide')).title,2432);
   viewport(2594);
   assert.equal(title()['aria-valuenow'],2432);
@@ -209,10 +267,10 @@ test('ultrawide columns share one measured limit for keyboard, pointer, storage 
   assert.equal(title()['aria-valuenow'],4800);
   assert.equal(title()['aria-valuemax'],4800);
   press('Home');
-  assert.equal(title()['aria-valuenow'],2400);
+  assert.equal(title()['aria-valuenow'],240);
   assert.deepEqual(JSON.parse(store.get('wide')),{input:1600});
   press('ArrowLeft');
   act(()=>title().onDoubleClick());
-  assert.equal(title()['aria-valuenow'],2400);
+  assert.equal(title()['aria-valuenow'],240);
   act(()=>view.unmount());
 });
